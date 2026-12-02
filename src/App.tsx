@@ -2,8 +2,16 @@ import {LibraryEditingBanner} from './components/workspace/LibraryEditingBanner'
 import {ProjectPublicationOverlay} from './components/workspace/ProjectPublicationOverlay';
 import { bindHtmlImportMenu } from './services/desktop/htmlImportMenu';
 import {bindDesignTaskMenu,openDesignTaskRecords} from './services/desktop/designTaskMenu';
+import {
+  bindSettingsMenu,
+  OPEN_SETTINGS_EVENT,
+  openAppSettings,
+  type OpenSettingsDetail,
+  type SettingsScope,
+  type SettingsTab,
+} from './services/desktop/settingsMenu';
 import { HtmlImportDialog } from './components/canvas/HtmlImportDialog';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Header } from './components/layout/Header';
 import { SideBar } from './components/layout/SideBar';
 import { InfiniteCanvas } from './components/canvas/InfiniteCanvas';
@@ -77,8 +85,6 @@ const Workspace: React.FC = () => {
   const { uncleanShutdownAt, dismissRecovery } = useWorkspaceStore();
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'provider' | 'quick_prompts' | 'project' | 'mcp'>('provider');
   const [showAssetModal, setShowAssetModal] = useState(false);
   // T-AE-26/27: Polish 与 Restyle 共用同一面板——Polish 即队列只含一项的重塑
   const [restyleScope, setRestyleScope] = useState<'all' | string | null>(null);
@@ -93,9 +99,8 @@ const Workspace: React.FC = () => {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
-  const handleOpenSettings = (tab?: 'provider' | 'quick_prompts' | 'project' | 'mcp') => {
-    setSettingsTab(tab || 'provider');
-    setShowSettingsModal(true);
+  const handleOpenSettings = (tab?: SettingsTab) => {
+    openAppSettings({ tab: tab || 'provider', scope: 'project' });
   };
 
   return (
@@ -129,12 +134,6 @@ const Workspace: React.FC = () => {
 
       {showThemeModal && <ThemeEditor onClose={() => setShowThemeModal(false)} />}
       {showExportModal && <ExportModal onClose={() => setShowExportModal(false)} />}
-      {showSettingsModal && (
-        <AIProviderModal
-          initialTab={settingsTab}
-          onClose={() => setShowSettingsModal(false)}
-        />
-      )}
       {showAssetModal && <AssetModal onClose={() => setShowAssetModal(false)} />}
       {restyleScope !== null && (
         <RestylePanel scope={restyleScope} onClose={() => setRestyleScope(null)} />
@@ -152,9 +151,37 @@ const Workspace: React.FC = () => {
 export const App: React.FC = () => {
   const t = useT();
   const { view, refresh, activeProjectId } = useWorkspaceStore();
+  const projectName = useProjectStore((s) => s.name);
+  const projectId = useProjectStore((s) => s.id);
   const [showHtmlImport, setShowHtmlImport] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('provider');
+  const [settingsScope, setSettingsScope] = useState<SettingsScope>('general');
+
+  const openSettings = useCallback((detail: OpenSettingsDetail = {}) => {
+    const scope =
+      detail.scope ??
+      (useWorkspaceStore.getState().view === 'workspace' &&
+      useWorkspaceStore.getState().activeProjectId
+        ? 'project'
+        : 'general');
+    let tab = detail.tab ?? 'provider';
+    if (scope === 'general' && tab === 'project') tab = 'provider';
+    setSettingsScope(scope);
+    setSettingsTab(tab);
+    setShowSettingsModal(true);
+  }, []);
+
   useEffect(() => bindHtmlImportMenu(() => setShowHtmlImport(true)), []);
   useEffect(() => bindDesignTaskMenu(openDesignTaskRecords), []);
+  useEffect(() => bindSettingsMenu((detail) => openSettings(detail)), [openSettings]);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      openSettings((event as CustomEvent<OpenSettingsDetail>).detail ?? {});
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, [openSettings]);
   useEffect(() => setShowHtmlImport(false), [view, activeProjectId]);
 
   useEffect(() => {
@@ -174,6 +201,13 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const mcpProjectId =
+    settingsScope === 'project' ? activeProjectId || projectId || null : null;
+  const mcpProjectName =
+    settingsScope === 'project' && mcpProjectId && mcpProjectId === projectId
+      ? projectName
+      : null;
+
   return (
     <ErrorBoundary
       fallbackTitle={t('app.errorBoundaryTitle')}
@@ -183,8 +217,23 @@ export const App: React.FC = () => {
         refresh();
       }}
     >
-      {view === 'workspace' ? <Workspace key={activeProjectId}/> : <ProjectManager />}
-      {view === 'workspace' && showHtmlImport && <HtmlImportDialog key={activeProjectId} onClose={() => setShowHtmlImport(false)} />}
+      {view === 'workspace' ? (
+        <Workspace key={activeProjectId} />
+      ) : (
+        <ProjectManager onOpenSettings={() => openSettings({ scope: 'general', tab: 'provider' })} />
+      )}
+      {view === 'workspace' && showHtmlImport && (
+        <HtmlImportDialog key={activeProjectId} onClose={() => setShowHtmlImport(false)} />
+      )}
+      {showSettingsModal && (
+        <AIProviderModal
+          initialTab={settingsTab}
+          showProjectTab={settingsScope === 'project'}
+          mcpProjectId={mcpProjectId}
+          mcpProjectName={mcpProjectName}
+          onClose={() => setShowSettingsModal(false)}
+        />
+      )}
       <ProjectPublicationOverlay/>
     </ErrorBoundary>
   );

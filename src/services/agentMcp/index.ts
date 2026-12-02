@@ -10,6 +10,7 @@ export {
   composeAgentInstructions,
   composeMcpAgentSetupPack,
 } from './agentInstructions';
+export { fetchMcpStatus, mcpPortFromStatus } from './mcpStatus';
 export type { McpLiveSnapshotNotify } from './bridge';
 export {
   agentMcpSync,

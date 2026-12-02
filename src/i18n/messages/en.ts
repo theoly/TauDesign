@@ -395,7 +395,11 @@ export const en = {
     copyProjectIdFailed: 'Failed to copy project ID',
     copyAgentInstructions: 'Copy for Agent',
     copyAgentInstructionsDone: 'Copied agent instructions (with project ID)',
+    copyAgentInstructionsDoneWithPort: 'Copied agent instructions (projectId + port {port})',
     copyAgentInstructionsFailed: 'Failed to copy agent instructions',
+    copyAgentInstructionsNeedPort:
+      'Could not read MCP port — start the desktop app and enable MCP in Settings',
+    openSettings: 'Settings',
     removeFromList: 'Remove from list',
     removeFromListTitle: 'Remove from the list only; project data is kept',
     deleteProject: 'Delete project',

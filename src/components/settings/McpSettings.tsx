@@ -4,14 +4,20 @@ import {
   composeAgentInstructions,
   composeMcpAgentSetupPack,
 } from '../../services/agentMcp/agentInstructions';
+import { getMcpInvoke } from '../../services/agentMcp/runtime';
 import type { McpClientConfigs, McpStatus } from '../../services/agentMcp/types';
 import { isDesktopRuntime } from '../../services/storage/folderPicker';
 import { useLocaleStore, useT } from '../../stores/useLocaleStore';
+import { useProjectStore } from '../../stores/useProjectStore';
+import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 type CopyTarget = keyof McpClientConfigs;
 
-async function invokeMcp<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const { invoke } = await import('@tauri-apps/api/core');
+async function invokeMcp<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  const invoke = getMcpInvoke();
+  if (!invoke) {
+    throw new Error('MCP gateway is only available in the desktop app');
+  }
   return invoke<T>(command, args);
 }
 
@@ -94,10 +100,19 @@ function ToggleRow({
   );
 }
 
-export function McpSettings() {
+export type McpSettingsProps = {
+  /** When settings open inside a project, force this id into Agent copy text. */
+  projectId?: string | null;
+  projectName?: string | null;
+};
+
+export function McpSettings({ projectId, projectName }: McpSettingsProps = {}) {
   const t = useT();
   const locale = useLocaleStore((s) => s.locale);
   const desktop = isDesktopRuntime();
+  const view = useWorkspaceStore((s) => s.view);
+  const storeProjectId = useProjectStore((s) => s.id);
+  const storeProjectName = useProjectStore((s) => s.name);
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -106,14 +121,35 @@ export function McpSettings() {
   const configsRef = useRef<McpClientConfigs | null>(null);
   const lock = useRef(false);
 
-  const instructionContext = () => ({
-    locale,
-    projectId: status?.uiOpenProjectId,
-    mcpEnabled: status?.enabled,
-    writeEnabled: status?.writeEnabled,
-    baseUrl: status?.baseUrl,
-    port: status?.port,
-  });
+  const resolveCopyProject = () => {
+    const fromProp = projectId?.trim();
+    if (fromProp) {
+      return {
+        projectId: fromProp,
+        projectName: projectName?.trim() || (fromProp === storeProjectId ? storeProjectName : null),
+      };
+    }
+    if (view === 'workspace' && storeProjectId?.trim()) {
+      return { projectId: storeProjectId, projectName: storeProjectName };
+    }
+    if (status?.openInUi && status.uiOpenProjectId?.trim()) {
+      return { projectId: status.uiOpenProjectId, projectName: null };
+    }
+    return { projectId: null, projectName: null };
+  };
+
+  const instructionContext = () => {
+    const target = resolveCopyProject();
+    return {
+      locale,
+      projectId: target.projectId,
+      projectName: target.projectName,
+      mcpEnabled: status?.enabled,
+      writeEnabled: status?.writeEnabled,
+      baseUrl: status?.baseUrl,
+      port: status?.port,
+    };
+  };
 
   const refreshStatus = useCallback(async () => {
     if (!desktop) {

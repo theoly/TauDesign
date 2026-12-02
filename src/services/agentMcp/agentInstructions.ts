@@ -41,10 +41,27 @@ export function composeAgentInstructions(input: AgentInstructionsInput = {}): st
     locale === 'zh-CN'
       ? `- 写入开关（应用内）：${input.writeEnabled ? '已开启' : '关闭（只读；改稿前请在 设置→MCP 打开「允许写入」）'}`
       : `- Write switch (in app): ${input.writeEnabled ? 'ON' : 'OFF (read-only; enable Settings → MCP → Allow writes before edits)'}`;
+  const portKnown = typeof input.port === 'number' || Boolean(input.baseUrl?.trim());
+  const portValue =
+    typeof input.port === 'number'
+      ? String(input.port)
+      : input.baseUrl?.match(/:(\d+)\/?$/)?.[1] ?? null;
+  const portLine =
+    locale === 'zh-CN'
+      ? portKnown && portValue
+        ? `- MCP 端口：\`${portValue}\`（已从本机网关读取）`
+        : portKnown
+          ? `- MCP 端点：\`${endpointHint(input)}\``
+          : '- MCP 端口：**未确定**（请确认桌面应用已启动且 MCP 已启用）'
+      : portKnown && portValue
+        ? `- MCP port: \`${portValue}\` (read from local gateway)`
+        : portKnown
+          ? `- MCP endpoint: \`${endpointHint(input)}\``
+          : '- MCP port: **undetermined** (start the desktop app with MCP enabled)';
   const mcpLine =
     locale === 'zh-CN'
-      ? `- MCP 网关：${input.mcpEnabled === false ? '已关闭' : '预期已启用'}；端点参考：\`${endpointHint(input)}\``
-      : `- MCP gateway: ${input.mcpEnabled === false ? 'disabled' : 'expected on'}; endpoint hint: \`${endpointHint(input)}\``;
+      ? `- MCP 网关：${input.mcpEnabled === false ? '已关闭' : '预期已启用'}；端点：\`${endpointHint(input)}\``
+      : `- MCP gateway: ${input.mcpEnabled === false ? 'disabled' : 'expected on'}; endpoint: \`${endpointHint(input)}\``;
 
   if (locale === 'zh-CN') {
     return [
@@ -55,6 +72,7 @@ export function composeAgentInstructions(input: AgentInstructionsInput = {}): st
       '### 目标工程',
       nameLine,
       `- projectId：\`${projectId}\``,
+      portLine,
       mcpLine,
       writeLine,
       '',
@@ -92,6 +110,7 @@ export function composeAgentInstructions(input: AgentInstructionsInput = {}): st
     '### Project',
     nameLine,
     `- projectId: \`${projectId}\``,
+    portLine,
     mcpLine,
     writeLine,
     '',

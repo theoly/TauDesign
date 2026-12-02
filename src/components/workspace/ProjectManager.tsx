@@ -20,6 +20,7 @@ import { CustomDesignSystemBuilder } from './CustomDesignSystemBuilder';
 import { DEFAULT_CUSTOM_DESIGN_SYSTEM, generateCustomDesignSystems } from '../../utils/customDesignSystem';
 import type { DesignSystem } from '../../types/designSystem';
 import { composeAgentInstructions } from '../../services/agentMcp/agentInstructions';
+import { fetchMcpStatus, mcpPortFromStatus } from '../../services/agentMcp/mcpStatus';
 import { t as tStatic } from '../../i18n';
 import { getUiLocale, useT } from '../../stores/useLocaleStore';
 import {
@@ -32,6 +33,7 @@ import {
   Plus,
   HardDriveDownload,
   Search,
+  Settings,
   Smartphone,
   Sparkles,
   Trash2,
@@ -486,7 +488,7 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   );
 };
 
-export const ProjectManager: React.FC = () => {
+export const ProjectManager: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenSettings }) => {
   const t = useT();
   const { projects, missingIds, refresh, openProject, renameProject, removeFromList, deleteProject, openLocalFolder, migrateProject,sourceTransitionError } =
     useWorkspaceStore();
@@ -519,7 +521,22 @@ export const ProjectManager: React.FC = () => {
             <h1 className="text-lg font-bold text-host-primary">{t('app.name')}</h1>
             <p className="text-xs text-host-tertiary">{t('workspace.tagline')}</p>
           </div>
-          <LanguageMenu />
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-host-border bg-host-sunken text-host-secondary hover:text-host-primary hover:bg-host-elevated text-xs"
+                title={t('workspace.openSettings')}
+                aria-label={t('workspace.openSettings')}
+                data-testid="project-manager-settings"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t('workspace.openSettings')}</span>
+              </button>
+            )}
+            <LanguageMenu />
+          </div>
         </header>
 
         <div className="flex items-center gap-3 mb-6">
@@ -731,16 +748,32 @@ export const ProjectManager: React.FC = () => {
                       </button>
                       <button
                         onClick={() => {
-                          const text = composeAgentInstructions({
-                            locale: getUiLocale(),
-                            projectId: p.id,
-                            projectName: p.name,
-                          });
-                          void navigator.clipboard.writeText(text).then(
-                            () => setNotice(t('workspace.copyAgentInstructionsDone')),
-                            () => setNotice(t('workspace.copyAgentInstructionsFailed')),
-                          );
                           setMenuFor(null);
+                          void (async () => {
+                            try {
+                              const status = await fetchMcpStatus();
+                              const port = mcpPortFromStatus(status);
+                              if (port == null) {
+                                setNotice(t('workspace.copyAgentInstructionsNeedPort'));
+                                return;
+                              }
+                              const text = composeAgentInstructions({
+                                locale: getUiLocale(),
+                                projectId: p.id,
+                                projectName: p.name,
+                                port,
+                                baseUrl: status.baseUrl,
+                                mcpEnabled: status.enabled,
+                                writeEnabled: status.writeEnabled,
+                              });
+                              await navigator.clipboard.writeText(text);
+                              setNotice(
+                                t('workspace.copyAgentInstructionsDoneWithPort', { port: String(port) }),
+                              );
+                            } catch {
+                              setNotice(t('workspace.copyAgentInstructionsNeedPort'));
+                            }
+                          })();
                         }}
                         className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary flex items-center gap-1.5"
                         title={p.id}

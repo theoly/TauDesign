@@ -74,51 +74,6 @@ impl WriteBridge {
         .await
     }
 
-    pub async fn request_live_set_text(
-        &self,
-        app: &AppHandle,
-        project_id: &str,
-        screen_id: &str,
-        nid: &str,
-        text: &str,
-    ) -> Result<Value, Value> {
-        self.request_live_write(
-            app,
-            json!({
-                "op": "set_text_by_nid",
-                "projectId": project_id,
-                "screenId": screen_id,
-                "nid": nid,
-                "text": text
-            }),
-        )
-        .await
-    }
-
-    pub async fn request_headless_set_text(
-        &self,
-        app: &AppHandle,
-        project_id: &str,
-        folder_path: &str,
-        screen_id: &str,
-        nid: &str,
-        text: &str,
-    ) -> Result<Value, Value> {
-        self.request_headless_write(
-            app,
-            project_id,
-            json!({
-                "op": "set_text_by_nid",
-                "projectId": project_id,
-                "folderPath": folder_path,
-                "screenId": screen_id,
-                "nid": nid,
-                "text": text
-            }),
-        )
-        .await
-    }
-
     async fn emit_and_wait(
         &self,
         app: &AppHandle,

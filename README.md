@@ -122,8 +122,8 @@ Full walkthrough, error codes, and resources: [doc/agent-mcp/README.md](./doc/ag
 
 1. Launch the desktop app (`pnpm tauri dev` or an installed build).
 2. Open **Settings → MCP**. Leave **Enable MCP** on. Turn on **Allow writes** only when the agent should edit designs.
-3. Prefer **Copy setup pack (Cursor + instructions)** (live port/token + paste-ready agent contracts), or copy individual Host configs / **Copy agent instructions**.
-4. In the project manager, card **⋯ → Copy for Agent** (instructions include that project’s `projectId`), or **Copy project ID**.
+3. Prefer **Copy setup pack (Cursor + instructions)** (live port/token + paste-ready agent contracts). From an **open project**, copies include that project’s `projectId`.
+4. From the project list, use **Settings** or the app menu **TauDesign → Settings…** for app-wide options (no project tab). Card **⋯ → Copy for Agent** embeds `projectId` **and the live MCP port** (errors if the port cannot be read).
 
 Ports are chosen in `41737–41747`. After token rotation or a port change, copy again. Debug discovery file: `{appData}/taudesign/mcp-gateway.json`.
 
