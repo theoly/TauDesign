@@ -131,7 +131,7 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 ### 在应用内启用
 
 1. 启动桌面应用（安装包或 `pnpm tauri dev`）。
-2. **设置 → MCP**：保持 **启用 MCP**；需要改稿时再打开 **允许写入**。
+2. **设置 → MCP**：默认已启用 MCP 与 **允许写入**；不需要改稿时可关掉写入。
 3. **推荐**复制 **stdio** 配置（`command: taudesign-mcp-proxy`）或 **一键复制安装包**；打开工程后复制指令会带上当前 `projectId`。不必再为每次重启改 port。
 4. 工程列表：**设置** / **TauDesign → 设置…** 做通用配置；卡片 **⋯ → 复制给 Agent** 仍可写入 `projectId`（及调试用端口）。
 
@@ -163,11 +163,10 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 ```markdown
 ## TauDesign MCP 约定
 - Host 用 stdio：`taudesign-mcp-proxy`（设置页复制）；不必手填 port / Bearer。
-- 用明确的 projectId；禁止猜「最近工程」或扫盘开路径。
+- 用明确的 projectId（list_projects / create_project / 用户粘贴）；禁止猜「最近工程」。
 - 读：list_projects → get_project_overview → get_screen；用 data-nid 定位。
-- 写（须开启写入）：只用 set_text_by_nid / set_override / apply_token_patch。
-- 禁止整页正则与画框内 Tailwind；deviceProfile 不可改；History 含 [mcp]。
-- 当前工程 ID：YOUR_PROJECT_ID
+- 写（须开启写入）：create_project → upsert_screen → set_text_by_nid / set_override / apply_token_patch。
+- upsert_screen 为受控整页写入（nid 注入 + History），不是正则替换；禁止画框内 Tailwind；deviceProfile 创建后不可改。
 ```
 
 详见 [doc/agent-mcp/README.md](./doc/agent-mcp/README.md)。
@@ -177,14 +176,16 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 | Tool | 必填参数 | 说明 |
 | --- | --- | --- |
 | `ping` | — | 健康与 `writeEnabled` |
-| `list_projects` | — | 工作区注册工程 |
+| `list_projects` | — | 工作区注册工程（空列表合法） |
 | `get_project_overview` | `projectId?` | 画框列表、Token 摘要 |
 | `get_screen` | `screenId` | 含 `data-nid` 的 HTML |
+| `create_project` | `name`, `deviceProfile` | 新建文件夹工程；`folderPath?` / `openInUi?` |
+| `upsert_screen` | `html` | 新建或替换画框 HTML；返回 `lint` 警告 |
 | `set_text_by_nid` | `screenId`, `nid`, `text` | 需写入开；走 History |
 | `set_override` | `screenId`, `nid`, `declarations` | L4 覆盖；sanitize / lint |
 | `apply_token_patch` | `patch` | Token 合并；拒绝改档位 |
 
-写入默认关闭；关闭 MCP 总开关后 Host 无法连接。
+写入默认开启；关闭 MCP 总开关后 Host 无法连接。
 
 ## 从源码运行
 

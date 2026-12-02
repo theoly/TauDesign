@@ -114,3 +114,6 @@ doc/task-history-persistence/*
 !doc/agent-mcp/
 doc/agent-mcp/*
 !doc/agent-mcp/*.md
+
+# Kept outside this repo (sibling: ../designLibraryFramework)
+designLibraryFramework/

@@ -42,7 +42,7 @@ impl McpManager {
             token: Arc::new(RwLock::new(generate_token_hex())),
             ctx: Arc::new(RwLock::new(GatewayContext {
                 enabled: true,
-                write_enabled: false,
+                write_enabled: true,
                 open_in_ui: false,
                 ui_open_project_id: None,
                 registry_revision: None,
@@ -73,6 +73,18 @@ impl McpManager {
 
         let (port, listener) = bind_loopback_port().await?;
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+
+        // Cold-start: empty registry so Agents get [] instead of registry_stale before FE publish.
+        if let Ok(app_data) = self.app_data_dir() {
+            if let Err(e) = project_read::ensure_registry_mirror(&app_data) {
+                log::warn!("MCP registry bootstrap failed: {}", e.message());
+            } else {
+                let mut ctx = self.ctx.write().await;
+                if ctx.registry_revision.is_none() {
+                    ctx.registry_revision = Some(0);
+                }
+            }
+        }
 
         let app_state = GatewayAppState {
             token: Arc::clone(&self.token),

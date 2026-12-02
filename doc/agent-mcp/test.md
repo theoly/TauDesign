@@ -1,18 +1,18 @@
 # Agent MCP Bridge — 测试记录
 
-> 更新: 2026-03-02 · Phase A–C 开发闭环（Host 手工两项另列）
+> 更新: 2026-03-02 · Phase A–C + Sprint F（create/upsert）开发闭环（Host 手工两项另列）
 
 ## 自动化
 
 | 命令 | 结果 |
 | :--- | :--- |
-| `pnpm test` | **4124 pass / 0 fail** |
+| `pnpm test` | **4138 pass / 0 fail** |
 | `pnpm run type-check` | pass |
 | `pnpm build` | pass |
-| `cd src-tauri && cargo test mcp::` | **23 passed**（含 stdio_proxy / optional bearer） |
-| `pnpm test test/agent_mcp_*.test.ts` | text + headless + style |
+| `cd src-tauri && cargo test mcp::` | **25 passed**（含 create/upsert write_disabled + 空 registry） |
+| `pnpm test test/agent_mcp_*.test.ts` | text + headless + style + create_upsert + instructions |
 
-覆盖：auth、discovery、port、projectId、disk/live 读、whitelist、HTTP initialize+Session+tools/list、Live/Headless `set_text_by_nid`、`set_override` sanitize/`lint_fail`、`apply_token_patch` + D8、selection null、write_disabled、migrate_required、`composeAgentInstructions` / setup pack。
+覆盖：auth、discovery、port、projectId、disk/live 读、whitelist、HTTP initialize+Session+tools/list、Live/Headless `set_text_by_nid`、`set_override` sanitize/`lint_fail`、`apply_token_patch` + D8、selection null、write_disabled、migrate_required、`create_project` / `upsert_screen`、`composeAgentInstructions` / setup pack。
 
 ## Host / 桌面手工（未在 CI 关闭）
 
@@ -41,6 +41,14 @@
 - Host 复制改为 `command` 型；`package-desktop.sh` 嵌入 macOS `.app`
 - 文档：`stdio-proxy.md`；`cargo test mcp::` 23 pass
 
+## Sprint F — create_project / upsert_screen
+
+- Gateway 冷启动种子空 `project-registry.json`（`ensure_registry_mirror`）
+- Tools：`create_project`、`upsert_screen`（Live + Headless；nid 注入；软 lint）
+- `project_prepare_root` 创建缺省工程目录
+- 单测：`test/agent_mcp_create_upsert.test.ts`；Agent 指令去掉 `YOUR_PROJECT_ID`
+- 回归：4138 pass；`cargo test mcp::` 25
+
 ## 明确不做（本阶段）
 
-指标日志仍为可选，未做。
+指标日志仍为可选，未做。不经 MCP 调用应用内 AI 生成管道。

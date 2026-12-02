@@ -20,6 +20,7 @@ import { CustomDesignSystemBuilder } from './CustomDesignSystemBuilder';
 import { DEFAULT_CUSTOM_DESIGN_SYSTEM, generateCustomDesignSystems } from '../../utils/customDesignSystem';
 import type { DesignSystem } from '../../types/designSystem';
 import { composeAgentInstructions } from '../../services/agentMcp/agentInstructions';
+import { writeTextToClipboard } from '../../services/agentMcp/clipboard';
 import { fetchMcpStatus, mcpPortFromStatus } from '../../services/agentMcp/mcpStatus';
 import { t as tStatic } from '../../i18n';
 import { getUiLocale, useT } from '../../stores/useLocaleStore';
@@ -499,6 +500,8 @@ export const ProjectManager: React.FC<{ onOpenSettings?: () => void }> = ({ onOp
   const [showNew, setShowNew] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ProjectMeta | null>(null);
+  /** When system clipboard is blocked, show selectable text for manual ⌘C. */
+  const [agentCopyFallback, setAgentCopyFallback] = useState<string | null>(null);
 
   useEffect(() => {
     refresh();
@@ -750,28 +753,41 @@ export const ProjectManager: React.FC<{ onOpenSettings?: () => void }> = ({ onOp
                         onClick={() => {
                           setMenuFor(null);
                           void (async () => {
+                            // Instructions are useful without live status (stdio proxy needs no port).
+                            let port: number | null = null;
+                            let mcpEnabled: boolean | undefined;
+                            let writeEnabled: boolean | undefined;
+                            let baseUrl: string | null | undefined;
                             try {
                               const status = await fetchMcpStatus();
-                              const port = mcpPortFromStatus(status);
-                              if (port == null) {
-                                setNotice(t('workspace.copyAgentInstructionsNeedPort'));
-                                return;
-                              }
-                              const text = composeAgentInstructions({
-                                locale: getUiLocale(),
-                                projectId: p.id,
-                                projectName: p.name,
-                                port,
-                                baseUrl: status.baseUrl,
-                                mcpEnabled: status.enabled,
-                                writeEnabled: status.writeEnabled,
-                              });
-                              await navigator.clipboard.writeText(text);
+                              port = mcpPortFromStatus(status);
+                              mcpEnabled = status.enabled;
+                              writeEnabled = status.writeEnabled;
+                              baseUrl = status.baseUrl;
+                            } catch {
+                              /* optional enrichment only */
+                            }
+                            const text = composeAgentInstructions({
+                              locale: getUiLocale(),
+                              projectId: p.id,
+                              projectName: p.name,
+                              port: port ?? undefined,
+                              baseUrl,
+                              mcpEnabled,
+                              writeEnabled,
+                            });
+                            try {
+                              await writeTextToClipboard(text);
                               setNotice(
-                                t('workspace.copyAgentInstructionsDoneWithPort', { port: String(port) }),
+                                port != null
+                                  ? t('workspace.copyAgentInstructionsDoneWithPort', {
+                                      port: String(port),
+                                    })
+                                  : t('workspace.copyAgentInstructionsDoneStdio'),
                               );
                             } catch {
-                              setNotice(t('workspace.copyAgentInstructionsNeedPort'));
+                              setAgentCopyFallback(text);
+                              setNotice(t('workspace.copyAgentInstructionsManual'));
                             }
                           })();
                         }}
@@ -819,6 +835,50 @@ export const ProjectManager: React.FC<{ onOpenSettings?: () => void }> = ({ onOp
             setTargetInitFolder(null);
           }}
         />
+      )}
+
+      {agentCopyFallback && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-host-dialog border border-host-border-strong rounded-xl shadow-2xl p-5 text-xs flex flex-col gap-3 max-h-[80vh]">
+            <h3 className="font-bold text-host-primary text-sm">
+              {t('workspace.copyAgentInstructionsManualTitle')}
+            </h3>
+            <p className="text-host-secondary leading-relaxed">
+              {t('workspace.copyAgentInstructionsManualHint')}
+            </p>
+            <textarea
+              readOnly
+              autoFocus
+              value={agentCopyFallback}
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-full min-h-[220px] max-h-[50vh] rounded-lg border border-host-border bg-host-sunken text-host-primary font-mono text-[11px] p-3 resize-y"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAgentCopyFallback(null)}
+                className="px-4 py-2 bg-host-sunken hover:bg-host-elevated border border-host-border text-host-primary rounded-lg"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void writeTextToClipboard(agentCopyFallback)
+                    .then(() => {
+                      setAgentCopyFallback(null);
+                      setNotice(t('workspace.copyAgentInstructionsDone'));
+                    })
+                    .catch(() => undefined);
+                }}
+                className="px-4 py-2 bg-host-accent hover:bg-host-accent-hover text-host-on-accent font-medium rounded-lg flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {t('workspace.copyAgentInstructions')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 删除是不可恢复操作，必须二次确认并说明后果 (PRD §3.0.1) */}

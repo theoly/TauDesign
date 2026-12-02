@@ -21,6 +21,13 @@ import {
   sanitizeOverrideDeclarations,
   type StyleWriteResult,
 } from './styleWriteCore';
+import {
+  lintScreenHtml,
+  newScreenId,
+  nextHeadlessScreenPosition,
+  normalizeScreenHtml,
+  type ScreenLintSummary,
+} from './screenWriteCore';
 
 const EMPTY_HISTORY: HistorySnapshot = { past: [], future: [], checkpoints: [] };
 
@@ -233,6 +240,100 @@ export class HeadlessProjectSession {
     await this.repo.save(doc, { history: nextHistory });
     return { ok: true, projectId: this.projectId, label };
   }
+
+  async upsertScreen(input: {
+    html: string;
+    screenId?: string;
+    name?: string;
+  }): Promise<LiveWriteResult & { created?: boolean; lint?: ScreenLintSummary }> {
+    const normalized = normalizeScreenHtml(input.html);
+    if (!normalized.ok) {
+      return { error: normalized.error, detail: normalized.detail, projectId: this.projectId };
+    }
+
+    const doc = await this.repo.load();
+    if (!doc || doc.id !== this.projectId) {
+      return {
+        error: 'not_found',
+        detail: 'project document missing or id mismatch',
+        projectId: this.projectId,
+      };
+    }
+
+    const deviceProfile =
+      (doc.settings?.deviceProfile as 'pc' | 'mobile' | undefined) === 'mobile' ? 'mobile' : 'pc';
+    const frameWidth = Number(doc.settings?.frameWidth) || (deviceProfile === 'pc' ? 1440 : 390);
+    const ds = doc.designSystem as unknown as DesignSystem;
+    const lint = lintScreenHtml(normalized.html, ds, deviceProfile);
+
+    const screens = { ...(doc.screens as Record<string, Record<string, unknown>>) };
+    const screenOrder = [...(doc.screenOrder ?? Object.keys(screens))];
+    const requestedId = input.screenId?.trim();
+    const exists = Boolean(requestedId && screens[requestedId]);
+    const screenId = exists ? requestedId! : requestedId || newScreenId();
+    const name =
+      input.name?.trim() ||
+      (exists ? String(screens[screenId]?.name ?? 'Screen') : `Screen ${screenOrder.length + 1}`);
+
+    const history = await loadHistorySnapshot(this.storage, doc);
+
+    if (exists) {
+      const prevScreen = structuredClone(screens[screenId]);
+      const nextScreen = {
+        ...screens[screenId],
+        id: screenId,
+        name,
+        htmlContent: normalized.html,
+        entry: `screens/${screenId}.html`,
+      };
+      screens[screenId] = nextScreen;
+      doc.screens = screens;
+      doc.savedAt = Date.now();
+      const label = `[mcp] 更新页面 HTML: ${screenId}`;
+      const nextHistory = prepareHistoryCommit(
+        history,
+        label,
+        [{ op: 'replace', path: ['screens', screenId], value: nextScreen }],
+        [{ op: 'replace', path: ['screens', screenId], value: prevScreen }],
+      );
+      await this.repo.save(doc, { history: nextHistory });
+      return { ok: true, projectId: this.projectId, screenId, label, created: false, lint };
+    }
+
+    const position = nextHeadlessScreenPosition(
+      screens as Record<string, { position?: { x: number; y: number } }>,
+      screenOrder,
+      frameWidth,
+    );
+    const nextScreen = {
+      id: screenId,
+      name,
+      htmlContent: normalized.html,
+      position,
+      entry: `screens/${screenId}.html`,
+    };
+    const prevOrder = [...screenOrder];
+    screens[screenId] = nextScreen;
+    screenOrder.push(screenId);
+    doc.screens = screens;
+    doc.screenOrder = screenOrder;
+    doc.savedAt = Date.now();
+    const label = `[mcp] 新建画框: ${name}`;
+    const nextHistory = prepareHistoryCommit(
+      history,
+      label,
+      [
+        { op: 'add', path: ['screens', screenId], value: nextScreen },
+        { op: 'replace', path: ['screenOrder'], value: screenOrder },
+      ],
+      [
+        { op: 'remove', path: ['screens', screenId] },
+        { op: 'replace', path: ['screenOrder'], value: prevOrder },
+      ],
+    );
+    await this.repo.save(doc, { history: nextHistory });
+    return { ok: true, projectId: this.projectId, screenId, label, created: true, lint };
+  }
 }
 
 async function loadHistorySnapshot(
@@ -263,6 +364,27 @@ export async function applyHeadlessSetTextByNid(input: {
     const session = await HeadlessProjectSession.open(input.projectId, input.folderPath);
     try {
       return await session.setTextByNid(input.screenId, input.nid, input.text);
+    } finally {
+      await session.close().catch(() => undefined);
+    }
+  });
+}
+
+export async function applyHeadlessUpsertScreen(input: {
+  projectId: string;
+  folderPath: string;
+  html: string;
+  screenId?: string;
+  name?: string;
+}): Promise<LiveWriteResult & { created?: boolean; lint?: ScreenLintSummary }> {
+  return enqueueHeadless(input.projectId, async () => {
+    const session = await HeadlessProjectSession.open(input.projectId, input.folderPath);
+    try {
+      return await session.upsertScreen({
+        html: input.html,
+        screenId: input.screenId,
+        name: input.name,
+      });
     } finally {
       await session.close().catch(() => undefined);
     }

@@ -34,9 +34,18 @@
 - [x] **CHK-MCP-C02** lint / invalid_patch — literal color → `lint_fail`；坏 declarations → `invalid_patch`
 - [x] **CHK-MCP-C03** 无法改 device（D8） — `applyTokenPatchToDesignSystem` 拒绝 `deviceProfile`
 
+## Phase F — 从零建工程 / 整页 upsert
+
+- [x] **CHK-MCP-F01** 删除 `project-registry.json` 后启动网关：`list_projects` 返回空列表（非 `registry_stale`） — `ensure_registry_mirror` + `overview_reads_disk_project` 空库断言
+- [x] **CHK-MCP-F02** `create_project` + `writeEnabled`：返回 `projectId`/`folderPath`；registry 可见；默认不抢占画布 — `createFolderProject` 单测；`openInUi:false`
+- [x] **CHK-MCP-F03** `upsert_screen` 新建：HTML 含 `data-nid`；History `[mcp] 新建画框` — headless + live 单测
+- [x] **CHK-MCP-F04** `upsert_screen` 更新同 `screenId`：正文替换；`lint` 可并存 — headless update 单测 + `lintScreenHtml`
+- [x] **CHK-MCP-F05** `writeEnabled=false` → `create_project` / `upsert_screen` 均 `write_disabled` — protocol 单测
+- [x] **CHK-MCP-F06** Agent 指令无 `YOUR_PROJECT_ID`；引导 `list_projects` / `create_project` — `agent_mcp_agent_instructions.test.ts`
+
 ## 回归守门
 
-- [x] **CHK-MCP-R01** `pnpm test` 全绿 — 4124 pass / 0 fail
+- [x] **CHK-MCP-R01** `pnpm test` 全绿 — 4138 pass / 0 fail
 - [x] **CHK-MCP-R02** `pnpm run type-check` 通过
 - [x] **CHK-MCP-R03** `pnpm build` 通过
 - [x] **CHK-MCP-R04** 未引入前端直连第三方 AI（D1） — MCP 读写仅 loopback / Tauri IPC

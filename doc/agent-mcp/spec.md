@@ -88,7 +88,7 @@ TauDesign 已是本地工程权威源（`*.aidesign/`、`data-nid`、Token 白�
 | BR-05 | 类名不得逃出白名单（`tokenLint`） |
 | BR-06 | 设备档位只读（D8） |
 | BR-07 | 不得经 MCP 外泄 AI Provider Key |
-| BR-08 | **写入**默认关闭（`writeEnabled=false`）；只读默认可用于已注册工程 |
+| BR-08 | **写入**默认开启（`writeEnabled=true`）；用户可在设置关闭；MCP 总开关默认开（BR-10） |
 | BR-09 | 目标必须由 **`projectId` 显式或 UI 活动工程默认** 确定；禁止无 id 猜工程 |
 | BR-10 | 网关**默认随应用启动**；用户可在设置关闭。关闭后拒绝连接。**不**要求每次手动「启用」才能用 |
 | BR-11 | `list_projects` 仅返回本机工作区注册表元数据（id/name/device/path/updatedAt），不含 Provider 密钥 |
@@ -175,7 +175,7 @@ Webview 内 registry 在 `localStorage`（`ai_designer_workspace_v1`）。Rust G
   "baseUrl": "http://127.0.0.1:41737",
   "token": "<random-32B-hex>",
   "enabled": true,
-  "writeEnabled": false,
+  "writeEnabled": true,
   "activeProjectId": null,
   "updatedAt": "ISO-8601"
 }
@@ -221,10 +221,13 @@ Bearer Token；非 loopback → 403；可疑 Origin → 拒绝。
 | `set_text_by_nid` | `projectId?`,`screenId`,`nid`,`text` | textNode + History | write_disabled / not_editable / migrate_required |
 | `set_override` | `projectId?`,`screenId`,`nid`,… | L4 + sanitize | write_disabled / lint_fail |
 | `apply_token_patch` | `projectId?`,`patch` | Token 合并 + History | write_disabled / invalid_patch |
+| `create_project` | `name`,`deviceProfile`,`folderPath?`,`openInUi?` | 文件夹工程 + registry；默认 theme；`openInUi` 默认 false | write_disabled / invalid_patch |
+| `upsert_screen` | `projectId?`,`html`,`screenId?`,`name?` | 受控整页 HTML（nid 注入 + History）；软 lint 警告；**非**正则替换 | write_disabled / invalid_html / migrate_required |
 
 **P0**：ping、list_projects、overview、get_screen、resources 列表、工程列表复制 ID（UI 已做）。  
 **P1**：set_text_by_nid + writeEnabled + headless 写回。  
-**P2**：set_override、apply_token_patch。
+**P2**：set_override、apply_token_patch。  
+**P3**：create_project、upsert_screen；gateway 冷启动种子空 registry。
 
 ### 6.3 写路径伪代码
 

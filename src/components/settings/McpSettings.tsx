@@ -4,6 +4,7 @@ import {
   composeAgentInstructions,
   composeMcpAgentSetupPack,
 } from '../../services/agentMcp/agentInstructions';
+import { writeTextToClipboard } from '../../services/agentMcp/clipboard';
 import { getMcpInvoke } from '../../services/agentMcp/runtime';
 import type { McpClientConfigs, McpStatus } from '../../services/agentMcp/types';
 import { isDesktopRuntime } from '../../services/storage/folderPicker';
@@ -225,7 +226,7 @@ export function McpSettings({ projectId, projectName }: McpSettingsProps = {}) {
   const writeClipboard = async (text: string) => {
     setCopyNote('');
     try {
-      await navigator.clipboard.writeText(text);
+      await writeTextToClipboard(text);
       setCopyNote(t('settings.mcpCopied'));
     } catch {
       setCopyNote(t('settings.mcpCopyFailed'));
@@ -269,7 +270,7 @@ export function McpSettings({ projectId, projectName }: McpSettingsProps = {}) {
   }
 
   const enabled = status?.enabled ?? true;
-  const writeEnabled = status?.writeEnabled ?? false;
+  const writeEnabled = status?.writeEnabled ?? true;
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs" data-testid="mcp-settings-panel">

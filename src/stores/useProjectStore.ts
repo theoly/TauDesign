@@ -380,7 +380,7 @@ interface ProjectState {
   addScreen: (
     screen: (Omit<Screen, 'id' | 'position'> & { position?: { x: number; y: number } }) | Screen,
     customId?: string,
-    options?: { referencedScreenId?: string; anchorScreenId?: string; autoPan?: boolean; importSetup?: HtmlScreenImportSetup; initialOverrides?: StyleOverride[]; preparedAssets?:Asset[] }
+    options?: { referencedScreenId?: string; anchorScreenId?: string; autoPan?: boolean; importSetup?: HtmlScreenImportSetup; initialOverrides?: StyleOverride[]; preparedAssets?:Asset[]; historyLabel?: string }
   ) => ScreenId;
   importHtmlScreen: (screen: Omit<Screen, 'id' | 'position'>, setup: HtmlScreenImportSetup, application?:HtmlImportApplication) => Promise<ScreenId>;
   applyAssetMetadataMigration:(prepared:PreparedAssetMetadataMigration,signal?:AbortSignal)=>Promise<void>;
@@ -1495,7 +1495,7 @@ export const useProjectStore = create<ProjectState>((rawSet, get) => {
     }
 
     useHistoryStore.getState().commit(
-      `${setup ? '导入 HTML' : '新建画框'}: ${screen.name}`,
+      options?.historyLabel ?? `${setup ? '导入 HTML' : '新建画框'}: ${screen.name}`,
       forwardOps as any,
       backwardOps as any
     );

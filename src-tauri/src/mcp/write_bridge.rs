@@ -9,8 +9,10 @@ use tokio::sync::{oneshot, Mutex};
 
 pub const LIVE_WRITE_EVENT: &str = "mcp-live-write";
 pub const HEADLESS_WRITE_EVENT: &str = "mcp-headless-write";
+pub const CREATE_PROJECT_EVENT: &str = "mcp-create-project";
 pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(8);
 pub const HEADLESS_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+pub const CREATE_PROJECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
 pub struct WriteBridge {
@@ -70,6 +72,27 @@ impl WriteBridge {
             &request_id,
             payload,
             "TauDesign must be running to apply headless writes",
+        )
+        .await
+    }
+
+    /// create_project is not registry-bound; still requires FE running.
+    pub async fn request_create_project(
+        &self,
+        app: &AppHandle,
+        mut payload: Value,
+    ) -> Result<Value, Value> {
+        let request_id = format!("wc_{}", generate_id());
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("requestId".into(), json!(request_id));
+        }
+        self.emit_and_wait(
+            app,
+            CREATE_PROJECT_EVENT,
+            CREATE_PROJECT_TIMEOUT,
+            &request_id,
+            payload,
+            "TauDesign must be running to create projects via MCP",
         )
         .await
     }
