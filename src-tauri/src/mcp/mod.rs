@@ -3,7 +3,10 @@
 mod auth;
 mod discovery;
 mod gateway;
+mod live_snapshot;
+mod project_read;
 mod protocol;
+mod write_bridge;
 
 use discovery::{now_iso8601, DiscoveryFile, DISCOVERY_VERSION};
 use gateway::{bind_loopback_port, build_router, GatewayAppState};
@@ -14,12 +17,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::{oneshot, RwLock};
+use write_bridge::WriteBridge;
 
 /// Shared MCP gateway state (Tauri-managed).
 pub struct McpManager {
     app: AppHandle,
     token: Arc<RwLock<String>>,
     ctx: Arc<RwLock<GatewayContext>>,
+    write_bridge: WriteBridge,
     port: Arc<RwLock<Option<u16>>>,
     shutdown_tx: Arc<RwLock<Option<oneshot::Sender<()>>>>,
     handle_line: Arc<RwLock<Option<tauri::async_runtime::JoinHandle<()>>>>,
@@ -27,6 +32,10 @@ pub struct McpManager {
 
 impl McpManager {
     pub fn new(app: AppHandle) -> Self {
+        let app_data_dir = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| PathBuf::from("."));
         Self {
             app,
             token: Arc::new(RwLock::new(generate_token_hex())),
@@ -36,7 +45,9 @@ impl McpManager {
                 open_in_ui: false,
                 ui_open_project_id: None,
                 registry_revision: None,
+                app_data_dir,
             })),
+            write_bridge: WriteBridge::new(),
             port: Arc::new(RwLock::new(None)),
             shutdown_tx: Arc::new(RwLock::new(None)),
             handle_line: Arc::new(RwLock::new(None)),
@@ -65,6 +76,9 @@ impl McpManager {
         let app_state = GatewayAppState {
             token: Arc::clone(&self.token),
             ctx: Arc::clone(&self.ctx),
+            sessions: Arc::new(RwLock::new(std::collections::HashSet::new())),
+            app: Some(self.app.clone()),
+            write_bridge: self.write_bridge.clone(),
         };
         let router = build_router(app_state);
 
@@ -255,7 +269,32 @@ pub struct McpPublishRegistryInput {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpLiveSnapshotInput {
-  pub revision: u64,
+    pub revision: u64,
+    pub project_id: String,
+    #[serde(default)]
+    pub folder_path: Option<String>,
+    #[serde(default)]
+    pub dirty: bool,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub settings: serde_json::Value,
+    #[serde(default)]
+    pub design_system: serde_json::Value,
+    #[serde(default)]
+    pub screen_order: serde_json::Value,
+    #[serde(default)]
+    pub screens: serde_json::Value,
+    #[serde(default)]
+    pub overrides: serde_json::Value,
+    #[serde(default)]
+    pub selection: serde_json::Value,
+    #[serde(default)]
+    pub class_whitelist: Vec<String>,
+    #[serde(default)]
+    pub whitelist_partial: bool,
 }
 
 /// Wire gateway from `setup`; default enabled (BR-10).
@@ -337,6 +376,29 @@ pub async fn mcp_publish_registry(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpPublishWhitelistInput {
+    pub project_id: String,
+    pub device_profile: String,
+    pub class_whitelist: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn mcp_publish_whitelist(
+    input: McpPublishWhitelistInput,
+    mcp: State<'_, McpManager>,
+) -> Result<(), String> {
+    let app_data = mcp.app_data_dir()?;
+    project_read::write_whitelist_cache(
+        &app_data,
+        &input.project_id,
+        &input.device_profile,
+        &input.class_whitelist,
+    )
+    .map_err(|e| e.message())
+}
+
 #[tauri::command]
 pub async fn mcp_set_ui_context(
     context: McpUiContextInput,
@@ -358,17 +420,50 @@ pub async fn mcp_set_ui_context(
 
 #[tauri::command]
 pub async fn mcp_publish_live_snapshot(
-    _input: McpLiveSnapshotInput,
-    _mcp: State<'_, McpManager>,
+    input: McpLiveSnapshotInput,
+    mcp: State<'_, McpManager>,
 ) -> Result<(), String> {
-    // A3: write live-snapshot.json body; A0 accepts revision only
-    Ok(())
+    let app_data = mcp.app_data_dir()?;
+    let snap = live_snapshot::LiveSnapshot {
+        revision: input.revision,
+        project_id: input.project_id,
+        folder_path: input.folder_path,
+        dirty: input.dirty,
+        updated_at: input.updated_at,
+        name: input.name,
+        settings: input.settings,
+        design_system: input.design_system,
+        screen_order: input.screen_order,
+        screens: input.screens,
+        overrides: input.overrides,
+        selection: input.selection,
+        class_whitelist: input.class_whitelist,
+        whitelist_partial: input.whitelist_partial,
+    };
+    live_snapshot::write_live_snapshot(&app_data, &snap).map_err(|e| e.message())
 }
 
 #[tauri::command]
-pub async fn mcp_clear_live_snapshot(_mcp: State<'_, McpManager>) -> Result<(), String> {
-  // A3: clear snapshot file
-    Ok(())
+pub async fn mcp_clear_live_snapshot(mcp: State<'_, McpManager>) -> Result<(), String> {
+    let app_data = mcp.app_data_dir()?;
+    live_snapshot::clear_live_snapshot(&app_data).map_err(|e| e.message())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCompleteLiveWriteInput {
+    pub request_id: String,
+    pub result: serde_json::Value,
+}
+
+#[tauri::command]
+pub async fn mcp_complete_live_write(
+    input: McpCompleteLiveWriteInput,
+    mcp: State<'_, McpManager>,
+) -> Result<(), String> {
+    mcp.write_bridge
+        .complete(&input.request_id, input.result)
+        .await
 }
 
 // McpManager needs Clone for spawn - implement by cloning Arc internals
@@ -378,6 +473,7 @@ impl Clone for McpManager {
             app: self.app.clone(),
             token: Arc::clone(&self.token),
             ctx: Arc::clone(&self.ctx),
+            write_bridge: self.write_bridge.clone(),
             port: Arc::clone(&self.port),
             shutdown_tx: Arc::clone(&self.shutdown_tx),
             handle_line: Arc::clone(&self.handle_line),

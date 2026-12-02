@@ -20,7 +20,12 @@ import { flushHistorySave } from './services/storage/historyPersistence';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { useLocaleStore, useT } from './stores/useLocaleStore';
 import { isDesktopRuntime } from './services/storage/folderPicker';
-import { publishRegistryMirror } from './services/agentMcp';
+import {
+  publishRegistryMirror,
+  startHeadlessWriteBridge,
+  startLiveSnapshotBridge,
+  startLiveWriteBridge,
+} from './services/agentMcp';
 
 interface RecoveryBannerProps {
   uncleanShutdownAt: number;
@@ -157,9 +162,16 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (isDesktopRuntime()) {
-      void publishRegistryMirror();
-    }
+    if (!isDesktopRuntime()) return;
+    void publishRegistryMirror();
+    const stopSnap = startLiveSnapshotBridge();
+    const stopLiveWrite = startLiveWriteBridge();
+    const stopHeadlessWrite = startHeadlessWriteBridge();
+    return () => {
+      stopSnap();
+      stopLiveWrite();
+      stopHeadlessWrite();
+    };
   }, []);
 
   return (

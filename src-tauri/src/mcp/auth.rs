@@ -38,13 +38,14 @@ pub fn validate_bearer(header: Option<&str>, expected: &str) -> Result<(), AuthE
 pub enum AuthError {
     Unauthorized,
     ForbiddenRemote,
+    ForbiddenOrigin,
 }
 
 impl AuthError {
     pub fn status_code(&self) -> u16 {
         match self {
             AuthError::Unauthorized => 401,
-            AuthError::ForbiddenRemote => 403,
+            AuthError::ForbiddenRemote | AuthError::ForbiddenOrigin => 403,
         }
     }
 
@@ -52,6 +53,7 @@ impl AuthError {
         match self {
             AuthError::Unauthorized => "unauthorized",
             AuthError::ForbiddenRemote => "forbidden_remote",
+            AuthError::ForbiddenOrigin => "forbidden_origin",
         }
     }
 }

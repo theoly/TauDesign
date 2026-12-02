@@ -271,9 +271,11 @@ pub fn run() {
             mcp::mcp_rotate_token,
             mcp::mcp_get_client_config,
             mcp::mcp_publish_registry,
+            mcp::mcp_publish_whitelist,
             mcp::mcp_set_ui_context,
             mcp::mcp_publish_live_snapshot,
             mcp::mcp_clear_live_snapshot,
+            mcp::mcp_complete_live_write,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

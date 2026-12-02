@@ -47,3 +47,34 @@ impl DiscoveryFile {
 pub fn now_iso8601() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovery_write_contains_port_and_token() {
+        let app_data = std::env::temp_dir().join(format!("td-mcp-disc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&app_data);
+        let file = DiscoveryFile {
+            version: DISCOVERY_VERSION,
+            pid: 1,
+            port: 41737,
+            base_url: "http://127.0.0.1:41737".into(),
+            token: "deadbeef".into(),
+            enabled: true,
+            write_enabled: false,
+            open_in_ui: false,
+            ui_open_project_id: None,
+            active_project_id: None,
+            updated_at: now_iso8601(),
+        };
+        file.write_atomic(&app_data).expect("write");
+        let raw = fs::read_to_string(DiscoveryFile::discovery_path(&app_data)).unwrap();
+        let parsed: DiscoveryFile = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed.port, 41737);
+        assert_eq!(parsed.token, "deadbeef");
+        assert!(parsed.base_url.contains("127.0.0.1"));
+        let _ = fs::remove_dir_all(&app_data);
+    }
+}

@@ -1,6 +1,7 @@
 import { listProjects, type ProjectMeta } from '../../utils/projectRegistry';
 import { invokeMcp, isDesktopRuntime } from './runtime';
 import type { McpRegistryProject } from './types';
+import { publishWhitelistCaches } from './whitelistCache';
 
 let registryRevision = 0;
 
@@ -30,5 +31,7 @@ export async function publishRegistryMirror(): Promise<number | null> {
   registryRevision += 1;
   const projects = listProjects().map(projectMetaToMcpRegistry);
   await invokeMcp('mcp_publish_registry', { revision: registryRevision, projects });
+  // A2.1: keep disk tokens whitelist warm for Agent reads without opening each project
+  void publishWhitelistCaches();
   return registryRevision;
 }

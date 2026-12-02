@@ -1,8 +1,13 @@
 import { publishRegistryMirror } from './registryMirror';
+import {
+  clearLiveSnapshotFile,
+  getLiveSnapshotRevision as getLiveRev,
+  publishLiveSnapshotNow,
+  scheduleLiveSnapshotPublish,
+  startLiveSnapshotBridge,
+} from './liveSnapshot';
 import { invokeMcp, isDesktopRuntime } from './runtime';
 import type { McpUiContext } from './types';
-
-let liveRevision = 0;
 
 export type McpLiveSnapshotNotify = {
   revision?: number;
@@ -18,33 +23,24 @@ export async function setMcpUiContext(ctx: McpUiContext): Promise<void> {
 }
 
 export async function clearLiveSnapshot(): Promise<void> {
-  if (!isDesktopRuntime()) return;
-  liveRevision = 0;
-  await invokeMcp('mcp_clear_live_snapshot', {});
+  await clearLiveSnapshotFile();
 }
 
 /**
- * Notify Rust of a new live snapshot revision (Sprint A3 fills body via store serialize).
- * IPC may carry metadata only until the gateway writes live-snapshot.json.
+ * Publish current in-memory project as live-snapshot.json (debounced path preferred).
+ * `notify` is retained for call-site compatibility; body always comes from the store.
  */
 export async function publishLiveSnapshot(
-  notify: McpLiveSnapshotNotify,
+  _notify?: McpLiveSnapshotNotify,
 ): Promise<number | null> {
-  if (!isDesktopRuntime()) return null;
-  liveRevision = notify.revision ?? liveRevision + 1;
-  await invokeMcp('mcp_publish_live_snapshot', {
-    revision: liveRevision,
-    projectId: notify.projectId,
-    folderPath: notify.folderPath ?? null,
-    dirty: notify.dirty ?? false,
-    updatedAt: notify.updatedAt ?? new Date().toISOString(),
-  });
-  return liveRevision;
+  return publishLiveSnapshotNow();
 }
 
 export function getLiveSnapshotRevision(): number {
-  return liveRevision;
+  return getLiveRev();
 }
+
+export { scheduleLiveSnapshotPublish, startLiveSnapshotBridge };
 
 /** Registry mirror + UI context after workspace navigation or registry refresh. */
 export function agentMcpSync(
@@ -56,4 +52,7 @@ export function agentMcpSync(
     openInUi: view === 'workspace',
     uiOpenProjectId: view === 'workspace' ? activeProjectId : null,
   });
+  if (view === 'workspace' && activeProjectId) {
+    scheduleLiveSnapshotPublish();
+  }
 }

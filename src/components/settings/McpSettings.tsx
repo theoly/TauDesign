@@ -1,8 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Plug, RefreshCw, RotateCw, ShieldAlert } from 'lucide-react';
+import {
+  composeAgentInstructions,
+  composeMcpAgentSetupPack,
+} from '../../services/agentMcp/agentInstructions';
 import type { McpClientConfigs, McpStatus } from '../../services/agentMcp/types';
 import { isDesktopRuntime } from '../../services/storage/folderPicker';
-import { useT } from '../../stores/useLocaleStore';
+import { useLocaleStore, useT } from '../../stores/useLocaleStore';
 
 type CopyTarget = keyof McpClientConfigs;
 
@@ -92,6 +96,7 @@ function ToggleRow({
 
 export function McpSettings() {
   const t = useT();
+  const locale = useLocaleStore((s) => s.locale);
   const desktop = isDesktopRuntime();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -100,6 +105,15 @@ export function McpSettings() {
   const [copyNote, setCopyNote] = useState('');
   const configsRef = useRef<McpClientConfigs | null>(null);
   const lock = useRef(false);
+
+  const instructionContext = () => ({
+    locale,
+    projectId: status?.uiOpenProjectId,
+    mcpEnabled: status?.enabled,
+    writeEnabled: status?.writeEnabled,
+    baseUrl: status?.baseUrl,
+    port: status?.port,
+  });
 
   const refreshStatus = useCallback(async () => {
     if (!desktop) {
@@ -158,6 +172,22 @@ export function McpSettings() {
     }
   };
 
+  const handleToggleWrite = async (writeEnabled: boolean) => {
+    if (!desktop || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await invokeMcp('mcp_set_write_enabled', { writeEnabled });
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('settings.mcpSetEnabledFailed'));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+
   const handleRotateToken = async () => {
     if (!desktop || lock.current) return;
     lock.current = true;
@@ -176,19 +206,42 @@ export function McpSettings() {
     }
   };
 
-  const handleCopy = async (target: CopyTarget) => {
+  const writeClipboard = async (text: string) => {
     setCopyNote('');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyNote(t('settings.mcpCopied'));
+    } catch {
+      setCopyNote(t('settings.mcpCopyFailed'));
+    }
+  };
+
+  const handleCopy = async (target: CopyTarget) => {
     const configs = await ensureConfigs();
     if (!configs) {
       setCopyNote(t('settings.mcpCopyFailed'));
       return;
     }
-    try {
-      await navigator.clipboard.writeText(configs[target]);
-      setCopyNote(t('settings.mcpCopied'));
-    } catch {
+    await writeClipboard(configs[target]);
+  };
+
+  const handleCopyAgentInstructions = async () => {
+    await writeClipboard(composeAgentInstructions(instructionContext()));
+  };
+
+  const handleCopySetupPack = async () => {
+    const configs = await ensureConfigs();
+    if (!configs) {
       setCopyNote(t('settings.mcpCopyFailed'));
+      return;
     }
+    await writeClipboard(
+      composeMcpAgentSetupPack({
+        ...instructionContext(),
+        hostConfig: configs.cursor,
+        hostLabel: 'Cursor',
+      }),
+    );
   };
 
   if (!desktop) {
@@ -244,8 +297,8 @@ export function McpSettings() {
         label={t('settings.mcpWriteEnabled')}
         hint={t('settings.mcpWriteEnabledHint')}
         checked={writeEnabled}
-        disabled
-        title={t('settings.mcpWritePhaseB')}
+        disabled={loading || busy || !enabled}
+        onChange={handleToggleWrite}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -284,6 +337,34 @@ export function McpSettings() {
               {label}
             </button>
           ))}
+        </div>
+        <div className="pt-1 border-t border-host-border/60 space-y-2">
+          <div>
+            <h4 className="text-[11px] font-semibold text-host-primary">{t('settings.mcpAgentPackTitle')}</h4>
+            <p className="mt-0.5 text-[11px] text-host-secondary leading-relaxed">{t('settings.mcpAgentPackHint')}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyAgentInstructions()}
+              disabled={loading || busy}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-host-border bg-host-elevated text-host-primary hover:bg-host-dialog disabled:opacity-50"
+              data-testid="mcp-copy-agent-instructions"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {t('settings.mcpCopyAgentInstructions')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopySetupPack()}
+              disabled={loading || busy}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-host-accent/40 bg-host-accent-subtle text-host-primary hover:bg-host-dialog disabled:opacity-50"
+              data-testid="mcp-copy-setup-pack"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {t('settings.mcpCopySetupPack')}
+            </button>
+          </div>
         </div>
         {copyNote && <p className="text-[11px] text-host-success">{copyNote}</p>}
       </section>

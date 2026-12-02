@@ -19,6 +19,7 @@ import { useProjectStore } from '../../stores/useProjectStore';
 import { CustomDesignSystemBuilder } from './CustomDesignSystemBuilder';
 import { DEFAULT_CUSTOM_DESIGN_SYSTEM, generateCustomDesignSystems } from '../../utils/customDesignSystem';
 import type { DesignSystem } from '../../types/designSystem';
+import { composeAgentInstructions } from '../../services/agentMcp/agentInstructions';
 import { t as tStatic } from '../../i18n';
 import { getUiLocale, useT } from '../../stores/useLocaleStore';
 import {
@@ -701,7 +702,7 @@ export const ProjectManager: React.FC = () => {
 
                   {menuFor === p.id && (
                     <div
-                      className="absolute right-2 top-[160px] w-44 bg-host-dialog border border-host-border-strong rounded-lg shadow-2xl py-1 z-20 text-[11px]"
+                      className="absolute right-2 top-[160px] w-52 bg-host-dialog border border-host-border-strong rounded-lg shadow-2xl py-1 z-20 text-[11px]"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -727,6 +728,26 @@ export const ProjectManager: React.FC = () => {
                       >
                         <Copy className="w-3 h-3 shrink-0" />
                         <span>{t('workspace.copyProjectId')}</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          const text = composeAgentInstructions({
+                            locale: getUiLocale(),
+                            projectId: p.id,
+                            projectName: p.name,
+                          });
+                          void navigator.clipboard.writeText(text).then(
+                            () => setNotice(t('workspace.copyAgentInstructionsDone')),
+                            () => setNotice(t('workspace.copyAgentInstructionsFailed')),
+                          );
+                          setMenuFor(null);
+                        }}
+                        className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary flex items-center gap-1.5"
+                        title={p.id}
+                        data-testid={`copy-agent-instructions-${p.id}`}
+                      >
+                        <Copy className="w-3 h-3 shrink-0" />
+                        <span>{t('workspace.copyAgentInstructions')}</span>
                       </button>
                       <button
                         onClick={() => {

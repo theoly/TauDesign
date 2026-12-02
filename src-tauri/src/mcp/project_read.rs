@@ -1,0 +1,499 @@
+//! Disk-backed project reads from registry mirror + project folder (Sprint A2).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const REGISTRY_FILE: &str = "project-registry.json";
+pub const WHITELIST_CACHE_DIR: &str = "whitelist-cache";
+const MAX_SCREEN_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegistryProject {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub device_profile: Option<String>,
+    #[serde(default)]
+    pub frame_width: Option<u32>,
+    #[serde(default)]
+    pub folder_path: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<u64>,
+    #[serde(default)]
+    pub screen_count: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegistryMirror {
+    pub revision: u64,
+    #[serde(default)]
+    pub projects: Vec<RegistryProject>,
+}
+
+#[derive(Debug)]
+pub enum ProjectReadError {
+    RegistryStale(String),
+    ProjectIdRequired,
+    NotFound(String),
+    MigrateRequired(String),
+    Io(String),
+}
+
+impl ProjectReadError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::RegistryStale(_) => "registry_stale",
+            Self::ProjectIdRequired => "project_id_required",
+            Self::NotFound(_) => "not_found",
+            Self::MigrateRequired(_) => "migrate_required",
+            Self::Io(_) => "internal",
+        }
+    }
+
+    pub fn message(&self) -> String {
+        match self {
+            Self::RegistryStale(m)
+            | Self::NotFound(m)
+            | Self::MigrateRequired(m)
+            | Self::Io(m) => m.clone(),
+            Self::ProjectIdRequired => {
+                "projectId required (pass id, or open a project in the UI)".into()
+            }
+        }
+    }
+}
+
+pub fn registry_path(app_data: &Path) -> PathBuf {
+    app_data.join("taudesign").join(REGISTRY_FILE)
+}
+
+pub fn load_registry(app_data: &Path) -> Result<RegistryMirror, ProjectReadError> {
+    let path = registry_path(app_data);
+    if !path.is_file() {
+        return Err(ProjectReadError::RegistryStale(
+            "project-registry.json missing; open TauDesign UI once to publish registry".into(),
+        ));
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    serde_json::from_str(&raw).map_err(|e| ProjectReadError::Io(format!("parse registry: {e}")))
+}
+
+pub fn resolve_project_id(
+    explicit: Option<&str>,
+    open_in_ui: bool,
+    ui_open_project_id: Option<&str>,
+) -> Result<String, ProjectReadError> {
+    if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(id.to_string());
+    }
+    if open_in_ui {
+        if let Some(id) = ui_open_project_id.map(str::trim).filter(|s| !s.is_empty()) {
+            return Ok(id.to_string());
+        }
+    }
+    Err(ProjectReadError::ProjectIdRequired)
+}
+
+pub fn find_registry_project<'a>(
+    mirror: &'a RegistryMirror,
+    project_id: &str,
+) -> Result<&'a RegistryProject, ProjectReadError> {
+    mirror
+        .projects
+        .iter()
+        .find(|p| p.id == project_id)
+        .ok_or_else(|| ProjectReadError::NotFound(format!("unknown projectId: {project_id}")))
+}
+
+fn validate_project_root(folder_path: &str) -> Result<PathBuf, ProjectReadError> {
+    let root = PathBuf::from(folder_path);
+    if !root.is_absolute() {
+        return Err(ProjectReadError::Io(
+            "folderPath must be an absolute directory".into(),
+        ));
+    }
+    let meta = fs::metadata(&root).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    if !meta.is_dir() {
+        return Err(ProjectReadError::Io("folderPath is not a directory".into()));
+    }
+    let project_json = root.join("project.json");
+    if !project_json.is_file() {
+        return Err(ProjectReadError::NotFound(
+            "project.json missing in folderPath".into(),
+        ));
+    }
+    Ok(root)
+}
+
+fn read_text_file(path: &Path, max_bytes: usize) -> Result<String, ProjectReadError> {
+    let meta = fs::metadata(path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    if !meta.is_file() {
+        return Err(ProjectReadError::Io("not a file".into()));
+    }
+    if meta.len() as usize > max_bytes {
+        return Err(ProjectReadError::Io(format!(
+            "file exceeds {max_bytes} bytes"
+        )));
+    }
+    fs::read_to_string(path).map_err(|e| ProjectReadError::Io(e.to_string()))
+}
+
+pub fn read_project_document(root: &Path) -> Result<Value, ProjectReadError> {
+    let raw = read_text_file(&root.join("project.json"), MAX_SCREEN_BYTES)?;
+    serde_json::from_str(&raw).map_err(|e| ProjectReadError::Io(format!("project.json: {e}")))
+}
+
+pub fn read_screen_html(root: &Path, screen_id: &str) -> Result<String, ProjectReadError> {
+    if screen_id.is_empty()
+        || screen_id.contains('/')
+        || screen_id.contains('\\')
+        || screen_id.contains("..")
+    {
+        return Err(ProjectReadError::NotFound("invalid screenId".into()));
+    }
+    let path = root.join("screens").join(format!("{screen_id}.html"));
+    if !path.is_file() {
+        return Err(ProjectReadError::NotFound(format!(
+            "screen not found: {screen_id}"
+        )));
+    }
+    read_text_file(&path, MAX_SCREEN_BYTES)
+}
+
+pub fn list_projects_payload(app_data: &Path) -> Result<Value, ProjectReadError> {
+    let mirror = load_registry(app_data)?;
+    Ok(json!({
+        "revision": mirror.revision,
+        "projects": mirror.projects,
+        "source": "registry"
+    }))
+}
+
+fn sanitize_cache_id(project_id: &str) -> Result<&str, ProjectReadError> {
+    if project_id.is_empty()
+        || project_id.contains('/')
+        || project_id.contains('\\')
+        || project_id.contains("..")
+    {
+        return Err(ProjectReadError::NotFound("invalid projectId for cache".into()));
+    }
+    Ok(project_id)
+}
+
+pub fn whitelist_cache_path(app_data: &Path, project_id: &str) -> Result<PathBuf, ProjectReadError> {
+    let id = sanitize_cache_id(project_id)?;
+    Ok(app_data
+        .join("taudesign")
+        .join(WHITELIST_CACHE_DIR)
+        .join(format!("{id}.json")))
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WhitelistCacheFile {
+    project_id: String,
+    device_profile: String,
+    class_whitelist: Vec<String>,
+}
+
+pub fn write_whitelist_cache(
+    app_data: &Path,
+    project_id: &str,
+    device_profile: &str,
+    class_whitelist: &[String],
+) -> Result<(), ProjectReadError> {
+    let path = whitelist_cache_path(app_data, project_id)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    }
+    let body = WhitelistCacheFile {
+        project_id: project_id.to_string(),
+        device_profile: device_profile.to_string(),
+        class_whitelist: class_whitelist.to_vec(),
+    };
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(&body).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    fs::write(&tmp, json).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    fs::rename(&tmp, &path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    Ok(())
+}
+
+/// Returns (classes, partial). Missing cache → empty + partial=true.
+pub fn load_whitelist_cache(app_data: &Path, project_id: &str) -> (Vec<String>, bool) {
+    let Ok(path) = whitelist_cache_path(app_data, project_id) else {
+        return (Vec::new(), true);
+    };
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return (Vec::new(), true);
+    };
+    match serde_json::from_str::<WhitelistCacheFile>(&raw) {
+        Ok(file) if !file.class_whitelist.is_empty() => (file.class_whitelist, false),
+        Ok(file) => (file.class_whitelist, true),
+        Err(_) => (Vec::new(), true),
+    }
+}
+
+pub fn project_overview_payload(
+    app_data: &Path,
+    project_id: &str,
+    open_in_ui: bool,
+    ui_open_id: Option<&str>,
+) -> Result<Value, ProjectReadError> {
+    if let Some(live) = crate::mcp::live_snapshot::live_for_project(app_data, project_id) {
+        let rev = load_registry(app_data).ok().map(|m| m.revision);
+        return Ok(crate::mcp::live_snapshot::overview_from_live(
+            &live,
+            open_in_ui,
+            ui_open_id,
+            rev,
+        ));
+    }
+    let mirror = load_registry(app_data)?;
+    let meta = find_registry_project(&mirror, project_id)?;
+    let open = open_in_ui && ui_open_id == Some(project_id);
+
+    let folder = match meta.folder_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(path) => path,
+        None => {
+            let (class_whitelist, whitelist_partial) = load_whitelist_cache(app_data, project_id);
+            return Ok(json!({
+                "projectId": project_id,
+                "name": meta.name,
+                "deviceProfile": meta.device_profile,
+                "frameWidth": meta.frame_width,
+                "folderPath": null,
+                "screenCount": meta.screen_count,
+                "updatedAt": meta.updated_at,
+                "openInUi": open,
+                "source": "registry",
+                "registryRevision": mirror.revision,
+                "screens": [],
+                "classWhitelist": class_whitelist,
+                "whitelistPartial": whitelist_partial,
+                "hint": "no folderPath — legacy localStorage project; use migrate or legacy bridge"
+            }));
+        }
+    };
+
+    let root = validate_project_root(folder)?;
+    let doc = read_project_document(&root)?;
+    let settings = doc.get("settings").cloned().unwrap_or(json!({}));
+    let screen_order = doc
+        .get("screenOrder")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let screens_meta = doc.get("screens").cloned().unwrap_or(json!({}));
+
+    let mut screens = Vec::new();
+    if let Some(order) = screen_order.as_array() {
+        for id_val in order {
+            if let Some(id) = id_val.as_str() {
+                let name = screens_meta
+                    .get(id)
+                    .and_then(|s| s.get("name"))
+                    .and_then(|n| n.as_str())
+                    .unwrap_or(id);
+                screens.push(json!({ "id": id, "name": name }));
+            }
+        }
+    } else if let Some(map) = screens_meta.as_object() {
+        for (id, s) in map {
+            let name = s
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or(id.as_str());
+            screens.push(json!({ "id": id, "name": name }));
+        }
+    }
+
+    let design_system = doc.get("designSystem").cloned().unwrap_or(json!({}));
+    let (class_whitelist, whitelist_partial) = load_whitelist_cache(app_data, project_id);
+
+    let device_profile = settings
+        .get("deviceProfile")
+        .cloned()
+        .or_else(|| meta.device_profile.as_ref().map(|s| json!(s)));
+    let frame_width = settings
+        .get("frameWidth")
+        .cloned()
+        .or_else(|| meta.frame_width.map(|n| json!(n)));
+
+    Ok(json!({
+        "projectId": project_id,
+        "name": doc.get("name").and_then(|v| v.as_str()).unwrap_or(&meta.name),
+        "folderPath": folder,
+        "deviceProfile": device_profile,
+        "frameWidth": frame_width,
+        "colorMode": settings.get("colorMode"),
+        "screenOrder": screen_order,
+        "screens": screens,
+        "designSystem": design_system,
+        "classWhitelist": class_whitelist,
+        "whitelistPartial": whitelist_partial,
+        "openInUi": open,
+        "source": "disk",
+        "registryRevision": mirror.revision,
+        "selection": if open { json!({ "activeScreenId": null, "selectedNid": null }) } else { Value::Null }
+    }))
+}
+
+pub fn screen_payload(
+    app_data: &Path,
+    project_id: &str,
+    screen_id: &str,
+    open_in_ui: bool,
+    ui_open_id: Option<&str>,
+) -> Result<Value, ProjectReadError> {
+    if let Some(live) = crate::mcp::live_snapshot::live_for_project(app_data, project_id) {
+        return crate::mcp::live_snapshot::screen_from_live(&live, screen_id);
+    }
+    let mirror = load_registry(app_data)?;
+    let meta = find_registry_project(&mirror, project_id)?;
+    let folder = meta
+        .folder_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ProjectReadError::MigrateRequired(
+                "project has no folderPath; migrate before disk screen read".into(),
+            )
+        })?;
+    let root = validate_project_root(folder)?;
+    let html = read_screen_html(&root, screen_id)?;
+    let open = open_in_ui && ui_open_id == Some(project_id);
+    let doc = read_project_document(&root).ok();
+    let name = doc
+        .as_ref()
+        .and_then(|d| d.get("screens"))
+        .and_then(|s| s.get(screen_id))
+        .and_then(|s| s.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or(screen_id);
+
+    Ok(json!({
+        "projectId": project_id,
+        "screenId": screen_id,
+        "name": name,
+        "htmlContent": html,
+        "openInUi": open,
+        "source": "disk",
+        "registryRevision": mirror.revision
+    }))
+}
+
+pub fn contracts_markdown() -> &'static str {
+    r#"# TauDesign MCP contracts
+
+- Target projects with explicit `projectId` (copy from project list) or open a project in the UI.
+- Never guess the "most recently updated" project.
+- Frame HTML uses `data-nid` and Token class whitelist — do not introduce Tailwind utilities in frames.
+- Device profile (`pc` / `mobile`) is immutable.
+- Writes (when enabled) must go through nid-safe tools + History; do not replace whole HTML via regex.
+"#
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn resolve_requires_id_when_not_open_in_ui() {
+        let err = resolve_project_id(None, false, Some("p1")).unwrap_err();
+        assert_eq!(err.code(), "project_id_required");
+        assert_eq!(
+            resolve_project_id(None, true, Some("p1")).unwrap(),
+            "p1"
+        );
+        assert_eq!(
+            resolve_project_id(Some("explicit"), true, Some("p1")).unwrap(),
+            "explicit"
+        );
+    }
+
+    #[test]
+    fn overview_reads_disk_project() {
+        let root = std::env::temp_dir().join(format!(
+            "td-mcp-proj-{}",
+            std::process::id()
+        ));
+        let app_data = std::env::temp_dir().join(format!(
+            "td-mcp-app-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&app_data);
+        fs::create_dir_all(root.join("screens")).unwrap();
+        fs::create_dir_all(app_data.join("taudesign")).unwrap();
+
+        let project_json = json!({
+            "id": "proj_a",
+            "name": "Demo",
+            "settings": { "deviceProfile": "pc", "frameWidth": 1440, "colorMode": "light" },
+            "designSystem": { "colors": { "primary": "#00f" } },
+            "screenOrder": ["screen-1"],
+            "screens": { "screen-1": { "id": "screen-1", "name": "Home" } }
+        });
+        fs::write(
+            root.join("project.json"),
+            serde_json::to_string(&project_json).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("screens/screen-1.html"),
+            "<div data-nid=\"abcd1234\">Hi</div>",
+        )
+        .unwrap();
+
+        let mirror = json!({
+            "revision": 3,
+            "projects": [{
+                "id": "proj_a",
+                "name": "Demo",
+                "deviceProfile": "pc",
+                "frameWidth": 1440,
+                "folderPath": root.to_str().unwrap(),
+                "updatedAt": 1,
+                "screenCount": 1
+            }]
+        });
+        let mut f = fs::File::create(app_data.join("taudesign").join(REGISTRY_FILE)).unwrap();
+        f.write_all(serde_json::to_string(&mirror).unwrap().as_bytes())
+            .unwrap();
+
+        let overview =
+            project_overview_payload(&app_data, "proj_a", false, None).unwrap();
+        assert_eq!(overview["projectId"], "proj_a");
+        assert_eq!(overview["source"], "disk");
+        assert_eq!(overview["screens"][0]["id"], "screen-1");
+
+        let screen = screen_payload(&app_data, "proj_a", "screen-1", false, None).unwrap();
+        assert!(screen["htmlContent"]
+            .as_str()
+            .unwrap()
+            .contains("data-nid"));
+
+        let list = list_projects_payload(&app_data).unwrap();
+        assert_eq!(list["revision"], 3);
+
+        write_whitelist_cache(
+            &app_data,
+            "proj_a",
+            "pc",
+            &["btn".into(), "card".into()],
+        )
+        .unwrap();
+        let overview2 =
+            project_overview_payload(&app_data, "proj_a", false, None).unwrap();
+        assert_eq!(overview2["whitelistPartial"], false);
+        assert_eq!(overview2["classWhitelist"][0], "btn");
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&app_data);
+    }
+}
