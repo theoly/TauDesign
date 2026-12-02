@@ -18,6 +18,7 @@ import {
   EyeOff,
   MessageSquare,
   Plus,
+  Plug,
   RefreshCw,
   Server,
   FolderOpen,
@@ -28,11 +29,15 @@ import {
 } from 'lucide-react';
 import { QuickPromptsConfigPanel } from './QuickPromptsConfigPanel';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel';
+import { McpSettings } from './McpSettings';
+import { isDesktopRuntime } from '../../services/storage/folderPicker';
 import { useT } from '../../stores/useLocaleStore';
+
+type SettingsTab = 'provider' | 'quick_prompts' | 'project' | 'mcp';
 
 interface AIProviderModalProps {
   onClose: () => void;
-  initialTab?: 'provider' | 'quick_prompts' | 'project';
+  initialTab?: SettingsTab;
 }
 
 export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initialTab = 'provider' }) => {
@@ -42,7 +47,8 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initi
     const label = t(key);
     return label === key ? fallback : label;
   };
-  const [activeTab, setActiveTab] = useState<'provider' | 'quick_prompts' | 'project'>(initialTab);
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const showMcpTab = isDesktopRuntime();
   const { providers, bindings, addProvider, updateProvider, deleteProvider, setRoleBinding, setModelCapability, autoReferenceDesignRules, setAutoReferenceDesignRules } =
     useAIConfigStore();
   const { totalCalls, totalInputTokens, totalOutputTokens, totalEstimatedCostUsd, clearUsage } =
@@ -338,6 +344,20 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initi
                 <Sparkles className="w-3.5 h-3.5 text-host-warning" />
                 <span>{t('settings.tabQuickPrompts')}</span>
               </button>
+              {showMcpTab && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('mcp')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${
+                    activeTab === 'mcp'
+                      ? 'bg-host-accent-subtle text-host-brand border-host-accent/40 shadow-sm'
+                      : 'border-transparent text-host-secondary hover:text-host-primary hover:bg-host-elevated'
+                  }`}
+                >
+                  <Plug className="w-3.5 h-3.5" />
+                  <span>{t('settings.tabMcp')}</span>
+                </button>
+              )}
             </div>
           </div>
           <button onClick={onClose} className="text-host-secondary hover:text-host-primary text-lg leading-none p-1" aria-label={t('common.close')}>
@@ -354,6 +374,8 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initi
           <ProjectSettingsPanel />
         ) : activeTab === 'quick_prompts' ? (
           <QuickPromptsConfigPanel />
+        ) : activeTab === 'mcp' ? (
+          <McpSettings />
         ) : (
           /* Content Layout */
           <div className="flex-1 flex overflow-hidden text-xs">
