@@ -7,6 +7,7 @@ license = "LGPL-3.0-only"
 repository = ""
 edition = "2021"
 rust-version = "1.77.2"
+default-run = "app"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -34,6 +35,10 @@ axum = "0.8"
 tokio = { version = "1", features = ["net", "sync", "macros", "time", "rt-multi-thread", "io-util", "io-std", "fs"] }
 rand = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
 
 [[bin]]
 name = "taudesign-mcp-proxy"
