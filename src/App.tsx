@@ -19,6 +19,8 @@ import { useProjectStore } from './stores/useProjectStore';
 import { flushHistorySave } from './services/storage/historyPersistence';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { useLocaleStore, useT } from './stores/useLocaleStore';
+import { isDesktopRuntime } from './services/storage/folderPicker';
+import { publishRegistryMirror } from './services/agentMcp';
 
 interface RecoveryBannerProps {
   uncleanShutdownAt: number;
@@ -152,6 +154,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refresh();
+  }, []);
+
+  useEffect(() => {
+    if (isDesktopRuntime()) {
+      void publishRegistryMirror();
+    }
   }, []);
 
   return (

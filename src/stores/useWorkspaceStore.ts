@@ -28,11 +28,17 @@ import {
   resumeHistoryPersistence,
   suspendHistoryPersistence
 } from '../services/storage/historyPersistence';
+import { agentMcpSync, clearLiveSnapshot } from '../services/agentMcp';
 
 /** 应用视图路由 (PRD §3.0 / D21)：启动先进工程管理页，选定工程后才进工作空间 */
 export type AppView = 'manager' | 'workspace';
 let migrationBusy=false;
 let refreshRevision=0;
+
+function syncAgentMcpFromWorkspace(get: () => WorkspaceState): void {
+  const { view, activeProjectId } = get();
+  agentMcpSync(view, activeProjectId);
+}
 
 /**
  * 撤销栈与 checkpoint 都是工程作用域的。切换工程时必须一并清空，
@@ -138,6 +144,7 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
       // Final read after all asynchronous preparation. No awaits between guard and installation.
       const finalDoc=await claimed.read(check),loaded=await prepareWorkspaceOpen(source,check,finalDoc);check();installWorkspaceDocument(finalDoc,source,loaded);
       set({sourceEditing:{source,returnTo},sourceTransition:null,activeProjectId:source.id,view:'workspace',uncleanShutdownAt:uncleanAt});committed=true;
+      syncAgentMcpFromWorkspace(get);
       try{upsertMeta({id:doc.id,name:doc.name,deviceProfile:doc.settings.deviceProfile as 'pc'|'mobile',frameWidth:Number(doc.settings.frameWidth)||390,
         createdAt:doc.createdAt??Date.now(),updatedAt:doc.savedAt??Date.now(),screenCount:Object.keys(doc.screens).length,folderPath:claimed.folderPath});get().refresh();}catch(error){console.warn('[library-source] 已进入源库，工程列表更新失败',error);}
       if(origin.folderPath)void new ProjectRepository(createProjectStorage(origin.id,origin.folderPath)).releaseLock().catch(()=>{});
@@ -230,6 +237,7 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
     });
     get().refresh();
     set({ activeProjectId: doc.id, view: 'workspace', uncleanShutdownAt: uncleanAt });
+    syncAgentMcpFromWorkspace(get);
     return { ok: true, message: `已打开 ${folderDisplayName(folderPath)}` };
   },
 
@@ -293,6 +301,7 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
       try{const doc=JSON.parse(raw);return !doc||doc.id!==project.id||doc.deleted===true?project.id:null;}catch{return project.id;}
     })).then(missing=>{if(revision===refreshRevision&&get().projects===projects)set({missingIds:[...get().missingIds,...missing.filter((id):id is string=>id!==null)]});})
       .catch(()=>{if(revision===refreshRevision&&get().projects===projects)set({sourceTransitionError:'工程存储暂时不可读取，原数据已保留，请稍后重试。'});});
+    syncAgentMcpFromWorkspace(get);
   },
 
   createProject: (name, deviceProfile, designSystem, initialDecisions, folderPath, referenceDeviceId) => {
@@ -303,6 +312,7 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
     resumeHistoryPersistence();
     get().refresh();
     set({ activeProjectId: id, view: 'workspace' });
+    syncAgentMcpFromWorkspace(get);
     void waitForProjectSave(id,folderPath).then(()=>get().refresh()).catch(()=>get().refresh());
   },
 
@@ -332,6 +342,7 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
           if(get().navigationRevision!==revision)return;
           if (get().navigationRevision===revision&&candidate) useProjectStore.getState().restoreStagedCandidate(candidate, id);
           set({ activeProjectId: id, view: 'workspace', uncleanShutdownAt: uncleanAt });
+          syncAgentMcpFromWorkspace(get);
         } else {
           resumeHistoryPersistence();
         }
@@ -352,6 +363,7 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
       const candidate=await loadStagedCandidate(id);if(get().navigationRevision!==revision)return;
       if(candidate)useProjectStore.getState().restoreStagedCandidate(candidate,id);
       set({activeProjectId:id,view:'workspace'});
+      syncAgentMcpFromWorkspace(get);
     })().catch(error=>{if(get().navigationRevision===revision)set({sourceTransitionError:error instanceof Error?error.message:'工程打开失败，原数据保留。'});});
     return true;
   },
@@ -369,8 +381,10 @@ export const useWorkspaceStore = create<WorkspaceState>((rawSet, get) => {
         .releaseLock()
         .catch(() => { /* lock 释放失败最多导致下次误报一次恢复提示，无害 */ });
     }
-    get().refresh();
     set({ view: 'manager', uncleanShutdownAt: null });
+    get().refresh();
+    void clearLiveSnapshot();
+    syncAgentMcpFromWorkspace(get);
   },
 
   renameProject: async (id, name) => {

@@ -5,7 +5,17 @@ export type {
   McpStatus,
   McpUiContext,
 } from './types';
-
-// Sprint A1 FE agent adds:
-// export { publishRegistryMirror } from './registryMirror';
-// export { clearLiveSnapshot, publishLiveSnapshot, setMcpUiContext } from './bridge';
+export type { McpLiveSnapshotNotify } from './bridge';
+export {
+  agentMcpSync,
+  clearLiveSnapshot,
+  getLiveSnapshotRevision,
+  publishLiveSnapshot,
+  setMcpUiContext,
+} from './bridge';
+export {
+  getRegistryMirrorRevision,
+  projectMetaToMcpRegistry,
+  publishRegistryMirror,
+} from './registryMirror';
+export { getMcpInvoke, invokeMcp, isDesktopRuntime } from './runtime';
