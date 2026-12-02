@@ -34,6 +34,14 @@ pub fn validate_bearer(header: Option<&str>, expected: &str) -> Result<(), AuthE
     }
 }
 
+/// Loopback-local policy: missing Authorization is OK; if present it must match.
+pub fn validate_bearer_optional(header: Option<&str>, expected: &str) -> Result<(), AuthError> {
+    if header.is_none() {
+        return Ok(());
+    }
+    validate_bearer(header, expected)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthError {
     Unauthorized,
@@ -95,6 +103,16 @@ mod tests {
         );
         assert_eq!(
             validate_bearer(Some("Bearer wrong"), "right").unwrap_err(),
+            AuthError::Unauthorized
+        );
+    }
+
+    #[test]
+    fn bearer_optional_allows_missing() {
+        assert!(validate_bearer_optional(None, "x").is_ok());
+        assert!(validate_bearer_optional(Some("Bearer x"), "x").is_ok());
+        assert_eq!(
+            validate_bearer_optional(Some("Bearer wrong"), "x").unwrap_err(),
             AuthError::Unauthorized
         );
     }

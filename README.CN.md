@@ -124,7 +124,7 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 
 ## Agent MCP（桌面端）
 
-桌面应用内置本机 **MCP 网关**，供 Cursor、Claude Code、Codex 等 Code Agent **单向**读写本地工程。仅监听 `127.0.0.1`，Bearer 鉴权；默认随应用启动，退出即停止。纯浏览器 `pnpm dev` **无** MCP。
+桌面应用内置本机 **MCP 网关**，供 Cursor、Claude Code、Codex 等 **单向**读写本地工程。推荐 Host 使用 **stdio** 代理 `taudesign-mcp-proxy`（设置里复制一次即可）；本机 loopback **不要求 Bearer**。网关随应用启停。纯浏览器 `pnpm dev` **无** MCP。
 
 完整使用说明、错误码与 Resources：[doc/agent-mcp/README.md](./doc/agent-mcp/README.md)。功能规范：[doc/agent-mcp/spec.md](./doc/agent-mcp/spec.md)。
 
@@ -132,82 +132,45 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 
 1. 启动桌面应用（安装包或 `pnpm tauri dev`）。
 2. **设置 → MCP**：保持 **启用 MCP**；需要改稿时再打开 **允许写入**。
-3. 推荐点 **一键复制安装包（Cursor + 指令）**（真实端口/Token + 可粘贴 Agent 约定）；打开工程后在设置里复制时会带上当前 `projectId`。
-4. 工程列表可用 **设置** / 菜单栏 **TauDesign → 设置…** 做通用配置（不含工程页签）；卡片 **⋯ → 复制给 Agent** 会写入 `projectId` **与当前 MCP 端口**（读不到端口会提示）。
+3. **推荐**复制 **stdio** 配置（`command: taudesign-mcp-proxy`）或 **一键复制安装包**；打开工程后复制指令会带上当前 `projectId`。不必再为每次重启改 port。
+4. 工程列表：**设置** / **TauDesign → 设置…** 做通用配置；卡片 **⋯ → 复制给 Agent** 仍可写入 `projectId`（及调试用端口）。
 
-端口范围 `41737–41747`。轮换 Token 或端口变化后需重新复制。调试发现文件：`{appData}/taudesign/mcp-gateway.json`。
+调试发现文件：`{appData}/taudesign/mcp-gateway.json`。方案：[doc/agent-mcp/stdio-proxy.md](./doc/agent-mcp/stdio-proxy.md)。
 
-### 如何确定端口与 Token（不要手填 README 占位符）
+### 推荐安装（stdio，一次配置）
 
-端口在 `41737–41747` **按占用情况自动选取**，进程重启后可能变化；Token 为会话随机值。请用下面任一方式拿到**当前**值，不要猜端口：
-
-1. **推荐**：设置 → MCP → **一键复制安装包** 或 **复制 Cursor / Claude Code / Codex 配置**（片段里已是真实 `url` + 完整 Bearer Token）。
-2. 同一页状态区查看 **Port** / **Base URL**（Token 仅显示前缀预览，不能当完整密钥用）。
-3. 调试：读 `{appData}/taudesign/mcp-gateway.json` 的 `port`、`baseUrl`、`token`。
-
-工程锚定：管理页 **⋯ → 复制给 Agent** / **复制项目 ID**；MCP 设置里「复制 Agent 指令」会优先填入当前 UI 打开工程的 ID。
-
-### 手动安装
-
-仅在无法使用应用内一键复制时：将下方 `<port>`、`<token>` 换成状态区 / `mcp-gateway.json` 中的值；路径固定为 `/mcp`。
-
-**Cursor**（常见：`~/.cursor/mcp.json`，或 Settings → MCP）：
+设置 → MCP → **复制 Cursor 配置**（或应用内已填好的绝对路径）。形状如下：
 
 ```json
 {
   "mcpServers": {
     "taudesign": {
-      "url": "http://127.0.0.1:<port>/mcp",
-      "headers": {
-        "Authorization": "Bearer <token>"
-      }
+      "command": "/Applications/TauDesign.app/Contents/MacOS/taudesign-mcp-proxy",
+      "args": []
     }
   }
 }
 ```
 
-**Claude Code**（与应用内复制片段同结构）：
+开发态：`src-tauri/target/debug/taudesign-mcp-proxy`（先 `cargo build -p app --bin taudesign-mcp-proxy`）。保持 TauDesign 桌面应用运行；代理会读取 discovery 中的当前端口。本机 loopback 不要求 Bearer。
 
-```json
-{
-  "mcpServers": {
-    "taudesign": {
-      "type": "http",
-      "url": "http://127.0.0.1:<port>/mcp",
-      "headers": {
-        "Authorization": "Bearer <token>"
-      }
-    }
-  }
-}
-```
-
-**Codex / 其他 HTTP MCP 客户端**（按客户端 schema 映射）：
-
-```text
-url: http://127.0.0.1:<port>/mcp
-Authorization: Bearer <token>
-```
-
-自检：Host 能列出 tools → 调 `ping` → 调 `list_projects`。
+自检：Host 能列出 tools → `ping` → `list_projects`。
 
 ### Agent 指令
 
-优先用应用内 **复制 Agent 指令** / **一键复制安装包** / 工程 **复制给 Agent**（自动填入真实端口、Token 与 projectId）。下方为无法打开应用时的手写模板：
+优先用应用内 **复制 Agent 指令** / **一键复制安装包** / 工程 **复制给 Agent**（填入 `projectId` 与 stdio 说明；端口仅调试用）。手写模板：
 
 ```markdown
 ## TauDesign MCP 约定
-- 用明确的 projectId（用户粘贴或 list_projects 按名称匹配）；禁止猜「最近工程」或扫盘开路径。
-- 若该工程已在画布打开，可省略 projectId。
-- 读：list_projects → get_project_overview → get_screen；用 data-nid 定位节点。
-- 可选读 Resources：taudesign://contracts、taudesign://project/{id}/tokens。
-- 写（须设置里开启写入）：只用 set_text_by_nid / set_override / apply_token_patch。
-- 禁止整页正则替换与画框内 Tailwind；deviceProfile（pc/mobile）不可改。
-- 写操作进 History（标签含 [mcp]），可在应用内 Undo。
+- Host 用 stdio：`taudesign-mcp-proxy`（设置页复制）；不必手填 port / Bearer。
+- 用明确的 projectId；禁止猜「最近工程」或扫盘开路径。
+- 读：list_projects → get_project_overview → get_screen；用 data-nid 定位。
+- 写（须开启写入）：只用 set_text_by_nid / set_override / apply_token_patch。
+- 禁止整页正则与画框内 Tailwind；deviceProfile 不可改；History 含 [mcp]。
 - 当前工程 ID：YOUR_PROJECT_ID
 ```
 
-完整模板见 [doc/agent-mcp/README.md §4](./doc/agent-mcp/README.md)。
+详见 [doc/agent-mcp/README.md](./doc/agent-mcp/README.md)。
 
 ### Tools 速查
 

@@ -5,7 +5,7 @@ import {
 } from '../src/services/agentMcp/agentInstructions';
 
 describe('agent_mcp agent instructions', () => {
-  test('embeds explicit projectId and write/mcp flags (zh)', () => {
+  test('embeds projectId, stdio transport, and optional debug port (zh)', () => {
     const text = composeAgentInstructions({
       locale: 'zh-CN',
       projectId: 'proj_demo',
@@ -13,19 +13,24 @@ describe('agent_mcp agent instructions', () => {
       writeEnabled: false,
       mcpEnabled: true,
       baseUrl: 'http://127.0.0.1:41737',
+      port: 41737,
     });
     expect(text).toContain('proj_demo');
     expect(text).toContain('Demo');
-    expect(text).toContain('http://127.0.0.1:41737/mcp');
-    expect(text).toContain('MCP 端口：`41737`');
+    expect(text).toContain('taudesign-mcp-proxy');
+    expect(text).toContain('不必**手填 port / Bearer');
+    expect(text).toContain('调试：当前网关端口 `41737`');
     expect(text).toContain('关闭（只读');
     expect(text).toContain('set_text_by_nid');
     expect(text).not.toContain('YOUR_PROJECT_ID');
+    expect(text).not.toContain('Authorization');
   });
 
-  test('marks port undetermined when missing', () => {
+  test('notes missing debug port without blocking stdio guidance', () => {
     const text = composeAgentInstructions({ locale: 'en', projectId: 'p1' });
-    expect(text).toContain('MCP port: **undetermined**');
+    expect(text).toContain('gateway port not read');
+    expect(text).toContain('taudesign-mcp-proxy');
+    expect(text).not.toContain('**undetermined**');
   });
 
   test('falls back to YOUR_PROJECT_ID when missing', () => {
@@ -34,13 +39,13 @@ describe('agent_mcp agent instructions', () => {
     expect(text).toContain('writeEnabled');
   });
 
-  test('setup pack includes host config and instructions', () => {
+  test('setup pack prefers stdio host config', () => {
     const host = JSON.stringify(
       {
         mcpServers: {
           taudesign: {
-            url: 'http://127.0.0.1:41739/mcp',
-            headers: { Authorization: 'Bearer deadbeef' },
+            command: '/tmp/taudesign-mcp-proxy',
+            args: [],
           },
         },
       },
@@ -53,12 +58,14 @@ describe('agent_mcp agent instructions', () => {
       hostLabel: 'Cursor',
       projectId: 'p1',
       writeEnabled: true,
-      baseUrl: 'http://127.0.0.1:41739',
+      port: 41739,
     });
-    expect(pack).toContain('Bearer deadbeef');
-    expect(pack).toContain('41739');
+    expect(pack).toContain('taudesign-mcp-proxy');
+    expect(pack).toContain('**stdio**');
     expect(pack).toContain('projectId: `p1`');
     expect(pack).toContain('```json');
     expect(pack).toContain('Write switch (in app): ON');
+    expect(pack).not.toContain('Authorization');
+    expect(pack).not.toContain('"url"');
   });
 });

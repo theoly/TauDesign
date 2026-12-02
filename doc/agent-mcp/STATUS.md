@@ -13,6 +13,7 @@
 | B1–B3 | ✅ | Live/Headless text write + selection resource |
 | C overrides/tokens | ✅ | `set_override` + `apply_token_patch` |
 | D polish | ✅* | 「复制给 Agent」/ 一键安装包已交付；指标日志仍可选未做 |
+| E stdio proxy | ✅ | `taudesign-mcp-proxy` + loopback 免 Bearer；Host 复制改为 command 型 |
 
 \* Host A08 / desktop B02 cannot be closed without running `pnpm tauri dev` + Cursor/Claude MCP config (see `test.md`).
 

@@ -131,6 +131,20 @@ case "$PLATFORM" in
       exit 1
     fi
 
+    # Embed stdio MCP discovery proxy next to the app binary (Host command config).
+    PROXY_BIN="src-tauri/target/release/taudesign-mcp-proxy"
+    if [ ! -f "$PROXY_BIN" ]; then
+      echo "🔧 构建 taudesign-mcp-proxy ..."
+      cargo build --release --bin taudesign-mcp-proxy --manifest-path src-tauri/Cargo.toml
+    fi
+    if [ -f "$PROXY_BIN" ]; then
+      cp "$PROXY_BIN" "$APP_SRC/Contents/MacOS/taudesign-mcp-proxy"
+      chmod +x "$APP_SRC/Contents/MacOS/taudesign-mcp-proxy"
+      echo "   ✓ embedded Contents/MacOS/taudesign-mcp-proxy"
+    else
+      echo "   ⚠ 未找到 $PROXY_BIN（Host stdio MCP 需该 sidecar）"
+    fi
+
     collect "$APP_SRC" "${APP_NAME}.app"
 
     if [ "${PACKAGE_DMG:-}" = "1" ]; then
@@ -170,6 +184,14 @@ case "$PLATFORM" in
       collect "$hit" "${SLUG}-${VERSION}-linux-x86_64.AppImage"
       chmod +x "$OUT_DIR/${SLUG}-${VERSION}-linux-x86_64.AppImage"
     fi
+    PROXY_BIN="src-tauri/target/release/taudesign-mcp-proxy"
+    if [ ! -f "$PROXY_BIN" ]; then
+      cargo build --release --bin taudesign-mcp-proxy --manifest-path src-tauri/Cargo.toml || true
+    fi
+    if [ -f "$PROXY_BIN" ]; then
+      collect "$PROXY_BIN" "taudesign-mcp-proxy"
+      chmod +x "$OUT_DIR/taudesign-mcp-proxy"
+    fi
     ;;
 
   windows)
@@ -178,6 +200,13 @@ case "$PLATFORM" in
     fi
     if hit="$(first_match "$BUNDLE_ROOT/nsis" '*.exe')"; then
       collect "$hit" "${SLUG}-${VERSION}-windows-x64-setup.exe"
+    fi
+    PROXY_BIN="src-tauri/target/release/taudesign-mcp-proxy.exe"
+    if [ ! -f "$PROXY_BIN" ]; then
+      cargo build --release --bin taudesign-mcp-proxy --manifest-path src-tauri/Cargo.toml || true
+    fi
+    if [ -f "$PROXY_BIN" ]; then
+      collect "$PROXY_BIN" "taudesign-mcp-proxy.exe"
     fi
     ;;
 

@@ -21,42 +21,22 @@ async function invokeMcp<T>(command: string, args: Record<string, unknown> = {})
   return invoke<T>(command, args);
 }
 
-function mcpEndpoint(baseUrl: string | null | undefined): string {
-  const root = (baseUrl ?? 'http://127.0.0.1:41737').replace(/\/$/, '');
-  return `${root}/mcp`;
-}
-
-function composeClientConfigFallback(status: McpStatus): McpClientConfigs {
-  const url = mcpEndpoint(status.baseUrl);
-  const tokenHint = status.tokenPreview?.trim() ? status.tokenPreview : '<token>';
-  const auth = `Bearer ${tokenHint}`;
-
+function composeClientConfigFallback(_status: McpStatus): McpClientConfigs {
+  const command = 'taudesign-mcp-proxy';
   const cursor = JSON.stringify(
     {
       mcpServers: {
         taudesign: {
-          url,
-          headers: { Authorization: auth },
+          command,
+          args: [] as string[],
         },
       },
     },
     null,
     2,
   );
-
-  const claudeCode = [
-    '# TauDesign MCP — Claude Code (HTTP)',
-    '# Paste into your MCP HTTP client configuration.',
-    `url: ${url}`,
-    `Authorization: ${auth}`,
-  ].join('\n');
-
-  const codex = [
-    '# TauDesign MCP — Codex (HTTP placeholder)',
-    `url: ${url}`,
-    `Authorization: ${auth}`,
-  ].join('\n');
-
+  const claudeCode = cursor;
+  const codex = `# TauDesign MCP (stdio discovery proxy)\ncommand: ${command}\nargs: []\n`;
   return { cursor, claudeCode, codex };
 }
 

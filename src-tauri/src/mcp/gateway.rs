@@ -1,6 +1,6 @@
 //! Loopback Streamable HTTP MCP endpoint: POST/GET /mcp + /healthz.
 
-use crate::mcp::auth::{assert_loopback, validate_bearer, AuthError};
+use crate::mcp::auth::{assert_loopback, validate_bearer_optional, AuthError};
 use crate::mcp::protocol::{GatewayContext, JsonRpcRequest, JsonRpcResponse};
 use crate::mcp::write_bridge::WriteBridge;
 use tauri::AppHandle;
@@ -91,9 +91,10 @@ async fn authorize(
     if !origin_ok(headers) {
         return Err(AuthError::ForbiddenOrigin);
     }
+    // Local-first: loopback peers may omit Bearer (stdio discovery proxy).
     let token = state.token.read().await.clone();
     let auth_header = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
-    validate_bearer(auth_header, &token)
+    validate_bearer_optional(auth_header, &token)
 }
 
 /// Standalone SSE listener (Streamable HTTP GET).
@@ -379,5 +380,20 @@ mod tests {
             .await
             .expect("healthz");
         assert_eq!(health.status(), StatusCode::OK);
+
+        // Loopback may omit Bearer (stdio proxy local-first).
+        let no_auth = client
+            .post(&base)
+            .header(axum::http::header::ACCEPT, "application/json, text/event-stream")
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "ping",
+                "params": {}
+            }))
+            .send()
+            .await
+            .expect("ping without bearer");
+        assert_eq!(no_auth.status(), StatusCode::OK);
     }
 }

@@ -6,6 +6,7 @@ mod gateway;
 mod live_snapshot;
 mod project_read;
 mod protocol;
+pub mod stdio_proxy;
 mod write_bridge;
 
 use discovery::{now_iso8601, DiscoveryFile, DISCOVERY_VERSION};
@@ -163,17 +164,11 @@ impl McpManager {
     }
 
     pub async fn client_configs(&self) -> McpClientConfigsDto {
-        let status = self.status_snapshot().await;
-        let full = self.token.read().await.clone();
-        let url = status
-            .base_url
-            .clone()
-            .unwrap_or_else(|| "http://127.0.0.1:41737".into());
-        let token = full;
+        let command = stdio_proxy::suggested_proxy_command();
         McpClientConfigsDto {
-            cursor: cursor_config_snippet(&url, &token),
-            claude_code: claude_config_snippet(&url, &token),
-            codex: codex_config_snippet(&url, &token),
+            cursor: stdio_proxy::cursor_stdio_config(&command),
+            claude_code: stdio_proxy::claude_stdio_config(&command),
+            codex: stdio_proxy::codex_stdio_config(&command),
         }
     }
 }
@@ -189,43 +184,6 @@ fn token_preview(token: &str) -> Option<String> {
         return Some(token.to_string());
     }
     Some(format!("{}…", &token[..8]))
-}
-
-fn cursor_config_snippet(url: &str, token: &str) -> String {
-    format!(
-        r#"{{
-  "mcpServers": {{
-    "taudesign": {{
-      "url": "{url}/mcp",
-      "headers": {{
-        "Authorization": "Bearer {token}"
-      }}
-    }}
-  }}
-}}"#
-    )
-}
-
-fn claude_config_snippet(url: &str, token: &str) -> String {
-    format!(
-        r#"{{
-  "mcpServers": {{
-    "taudesign": {{
-      "type": "http",
-      "url": "{url}/mcp",
-      "headers": {{
-        "Authorization": "Bearer {token}"
-      }}
-    }}
-  }}
-}}"#
-    )
-}
-
-fn codex_config_snippet(url: &str, token: &str) -> String {
-    format!(
-        "# TauDesign MCP (HTTP)\nurl: {url}/mcp\nAuthorization: Bearer {token}\n"
-    )
 }
 
 // --- DTOs (align with src/services/agentMcp/types.ts) ---

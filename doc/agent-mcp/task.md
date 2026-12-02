@@ -27,3 +27,4 @@
 | T-MCP-13 | `apply_token_patch` + D8 门禁 | `styleWriteCore` + protocol | 主题 | T-MCP-12 | [x] ✅ deviceProfile 拒绝 |
 | T-MCP-14 | 全量 test + type-check + build；归档 test.md | — | CI | 阶段性 | [x] ✅ 4124 pass + build |
 | T-MCP-15 | Sprint D：一键复制安装包 + Agent 指令 | `agentInstructions.ts` + McpSettings / ProjectManager | UX | T-MCP-14 | [x] ✅ 含单测；指标日志未做 |
+| T-MCP-16 | Sprint E：stdio discovery proxy + loopback 免 Bearer | `stdio_proxy.rs` + bin + package | Host 稳定配置 | T-MCP-15 | [x] ✅ mcp:: 23；macOS 嵌入 sidecar |

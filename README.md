@@ -114,7 +114,7 @@ TauDesign works with OpenAI-compatible APIs, Anthropic, Gemini, and local Ollama
 
 ## Agent MCP (desktop)
 
-The desktop app exposes a local **MCP gateway** so coding agents (Cursor, Claude Code, Codex, and other HTTP MCP hosts) can read—and optionally write—your TauDesign projects. Traffic stays on `127.0.0.1` with a Bearer token. The gateway starts with the app (default on) and stops when you quit. Browser-only `pnpm dev` does **not** run MCP.
+The desktop app exposes a local **MCP gateway** so coding agents (Cursor, Claude Code, Codex) can read—and optionally write—your TauDesign projects. Prefer the **stdio** sidecar `taudesign-mcp-proxy` (copy once from Settings); loopback does not require Bearer. The gateway starts with the app and stops when you quit. Browser-only `pnpm dev` does **not** run MCP.
 
 Full walkthrough, error codes, and resources: [doc/agent-mcp/README.md](./doc/agent-mcp/README.md). Design contract: [doc/agent-mcp/spec.md](./doc/agent-mcp/spec.md).
 
@@ -122,93 +122,38 @@ Full walkthrough, error codes, and resources: [doc/agent-mcp/README.md](./doc/ag
 
 1. Launch the desktop app (`pnpm tauri dev` or an installed build).
 2. Open **Settings → MCP**. Leave **Enable MCP** on. Turn on **Allow writes** only when the agent should edit designs.
-3. Prefer **Copy setup pack (Cursor + instructions)** (live port/token + paste-ready agent contracts). From an **open project**, copies include that project’s `projectId`.
-4. From the project list, use **Settings** or the app menu **TauDesign → Settings…** for app-wide options (no project tab). Card **⋯ → Copy for Agent** embeds `projectId` **and the live MCP port** (errors if the port cannot be read).
+3. Prefer **Copy Cursor config** / **Copy setup pack** — these are **stdio** (`command: taudesign-mcp-proxy`), stable across port changes. Open-project copies include `projectId`.
+4. Project list: **Settings** or **TauDesign → Settings…** for app-wide options. Card **⋯ → Copy for Agent** still embeds `projectId` (and port for humans); Hosts should use the stdio proxy.
 
-Ports are chosen in `41737–41747`. After token rotation or a port change, copy again. Debug discovery file: `{appData}/taudesign/mcp-gateway.json`.
+Debug discovery: `{appData}/taudesign/mcp-gateway.json`. Design notes: [doc/agent-mcp/stdio-proxy.md](./doc/agent-mcp/stdio-proxy.md).
 
-### How to get the real port and token
-
-The listen port is **auto-bound** in `41737–41747` (first free port) and may change after restart; the Bearer token is a per-session secret. Do **not** invent values for the README placeholders—use one of:
-
-1. **Preferred:** **Settings → MCP → Copy setup pack** or **Copy Cursor / Claude Code / Codex config** (live `url` + full Bearer token).
-2. Same panel: read **Port** / **Base URL** (token preview is truncated—not enough to authenticate).
-3. Debug: `{appData}/taudesign/mcp-gateway.json` → `port`, `baseUrl`, `token`.
-
-Project targeting: card **⋯ → Copy for Agent** / **Copy project ID**. Settings **Copy agent instructions** fills the UI-open project id when available.
-
-### Manual install
-
-Only if in-app copy is unavailable: substitute `<port>` / `<token>` from the status panel or `mcp-gateway.json`. Path is always `/mcp`.
-
-**Cursor** (`~/.cursor/mcp.json` or Cursor Settings → MCP):
+### Recommended install (stdio, once)
 
 ```json
 {
   "mcpServers": {
     "taudesign": {
-      "url": "http://127.0.0.1:<port>/mcp",
-      "headers": {
-        "Authorization": "Bearer <token>"
-      }
+      "command": "/Applications/TauDesign.app/Contents/MacOS/taudesign-mcp-proxy",
+      "args": []
     }
   }
 }
 ```
 
-**Claude Code** (HTTP MCP entry; same shape as in-app copy):
+Dev: build `cargo build --manifest-path src-tauri/Cargo.toml --bin taudesign-mcp-proxy` and point `command` at `src-tauri/target/debug/taudesign-mcp-proxy`. Keep the desktop app running; the proxy reads the live port from discovery. Loopback does not require Bearer.
 
-```json
-{
-  "mcpServers": {
-    "taudesign": {
-      "type": "http",
-      "url": "http://127.0.0.1:<port>/mcp",
-      "headers": {
-        "Authorization": "Bearer <token>"
-      }
-    }
-  }
-}
-```
-
-**Codex / other HTTP clients** (map into the client’s HTTP MCP schema):
-
-```text
-url: http://127.0.0.1:<port>/mcp
-Authorization: Bearer <token>
-```
-
-Smoke check: host lists tools → call `ping` → call `list_projects`.
+Smoke check: host lists tools → `ping` → `list_projects`.
 
 ### Agent instructions
 
-Prefer in-app **Copy agent instructions**, **Copy setup pack**, or project **Copy for Agent** (fills live port/token/`projectId`). Manual template when the app is unavailable:
+Prefer in-app **Copy agent instructions**, **Copy setup pack**, or project **Copy for Agent** (fills `projectId` + stdio guidance; port is debug-only). Manual template:
 
 ```markdown
 ## TauDesign MCP
-
-You are connected to the local TauDesign MCP server (`taudesign`).
-
-### Targeting
-- Prefer an explicit `projectId` (user paste, or `list_projects` matched by name).
-- Do not guess the “most recently updated” project or open arbitrary disk paths.
-- If that project is open in the TauDesign canvas, you may omit `projectId`.
-
-### Read
-1. `list_projects` (or resource `taudesign://projects`)
-2. `get_project_overview` with `projectId`
-3. `get_screen` with `projectId` + `screenId` (HTML has stable `data-nid`)
-4. Optional: `taudesign://project/{id}/tokens`, `…/selection`, `taudesign://contracts`
-
-### Write (only if writeEnabled)
-1. Confirm Settings → MCP → Write is ON (`ping` reports writeEnabled)
-2. Use `set_text_by_nid`, `set_override`, or `apply_token_patch` only
-3. No whole-HTML regex replaces; no Tailwind utilities inside frames
-4. `deviceProfile` (`pc` / `mobile`) is immutable
-5. Edits go through History (`[mcp]` labels); the user can Undo in the app
-
-### Project
+- Host transport: stdio `taudesign-mcp-proxy` (copy from Settings); no hand-filled port/Bearer.
+- Prefer explicit `projectId` (paste or `list_projects`); never guess “latest” or open arbitrary paths.
+- Read: list_projects → get_project_overview → get_screen (`data-nid`).
+- Write (if enabled): set_text_by_nid / set_override / apply_token_patch only; no whole-HTML regex; no frame Tailwind; deviceProfile immutable; History `[mcp]`.
 - projectId: YOUR_PROJECT_ID
 ```
 

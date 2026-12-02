@@ -5,6 +5,53 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DISCOVERY_VERSION: u32 = 1;
+pub const APP_IDENTIFIER: &str = "com.taudesign.studio";
+
+/// Resolve TauDesign app data dir (override with `TAUDESIGN_APP_DATA`).
+pub fn default_app_data_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("TAUDESIGN_APP_DATA") {
+        let trimmed = p.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join(APP_IDENTIFIER);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
+        return PathBuf::from(base).join(APP_IDENTIFIER);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            let trimmed = xdg.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join(APP_IDENTIFIER);
+            }
+        }
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join(APP_IDENTIFIER)
+    }
+}
+
+pub fn default_discovery_path() -> PathBuf {
+    DiscoveryFile::discovery_path(&default_app_data_dir())
+}
+
+pub fn load_discovery_file(path: &Path) -> Result<DiscoveryFile, String> {
+    let raw = fs::read_to_string(path).map_err(|e| format!("read discovery {}: {e}", path.display()))?;
+    serde_json::from_str(&raw).map_err(|e| format!("parse discovery: {e}"))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

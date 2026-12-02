@@ -9,7 +9,7 @@ mod utf8_stream;
 mod proxy_cancellation;
 mod media_resource;
 mod session_lifecycle;
-mod mcp;
+pub mod mcp;
 
 use serde::Serialize;
 use std::collections::HashMap;
