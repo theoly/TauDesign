@@ -9,10 +9,12 @@ mod utf8_stream;
 mod proxy_cancellation;
 mod media_resource;
 mod session_lifecycle;
+mod mcp;
 
 use serde::Serialize;
 use std::collections::HashMap;
 use tauri::ipc::Channel;
+use tauri::Manager;
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", content = "data")]
@@ -217,6 +219,8 @@ pub fn run() {
             media_resource::response(token,request.headers().get("Range").and_then(|h|h.to_str().ok()),request.method().as_str())
         })
         .setup(|app| {
+            app.manage(mcp::McpManager::new(app.handle().clone()));
+            mcp::spawn_default(app.handle())?;
             app_menu::install(app)?;
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -260,7 +264,16 @@ pub fn run() {
             project_fs::project_list_dir,
             project_fs::project_delete,
             png_export::export_screen_png,
-            export_save::export_save_file
+            export_save::export_save_file,
+            mcp::mcp_status,
+            mcp::mcp_set_enabled,
+            mcp::mcp_set_write_enabled,
+            mcp::mcp_rotate_token,
+            mcp::mcp_get_client_config,
+            mcp::mcp_publish_registry,
+            mcp::mcp_set_ui_context,
+            mcp::mcp_publish_live_snapshot,
+            mcp::mcp_clear_live_snapshot,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
