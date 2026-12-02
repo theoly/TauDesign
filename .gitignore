@@ -110,3 +110,7 @@ doc/project-reopen-recovery/*
 !doc/task-history-persistence/
 doc/task-history-persistence/*
 !doc/task-history-persistence/*.md
+
+!doc/agent-mcp/
+doc/agent-mcp/*
+!doc/agent-mcp/*.md

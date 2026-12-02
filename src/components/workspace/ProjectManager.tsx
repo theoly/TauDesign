@@ -24,6 +24,7 @@ import { getUiLocale, useT } from '../../stores/useLocaleStore';
 import {
   AlertTriangle,
   Check,
+  Copy,
   FolderOpen,
   Laptop,
   MoreHorizontal,
@@ -700,7 +701,7 @@ export const ProjectManager: React.FC = () => {
 
                   {menuFor === p.id && (
                     <div
-                      className="absolute right-2 top-[160px] w-40 bg-host-dialog border border-host-border-strong rounded-lg shadow-2xl py-1 z-20 text-[11px]"
+                      className="absolute right-2 top-[160px] w-44 bg-host-dialog border border-host-border-strong rounded-lg shadow-2xl py-1 z-20 text-[11px]"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -712,6 +713,20 @@ export const ProjectManager: React.FC = () => {
                         className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary"
                       >
                         {t('workspace.rename')}
+                      </button>
+                      <button
+                        onClick={() => {
+                          void navigator.clipboard.writeText(p.id).then(
+                            () => setNotice(t('workspace.copyProjectIdDone', { id: p.id })),
+                            () => setNotice(t('workspace.copyProjectIdFailed')),
+                          );
+                          setMenuFor(null);
+                        }}
+                        className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary flex items-center gap-1.5"
+                        title={p.id}
+                      >
+                        <Copy className="w-3 h-3 shrink-0" />
+                        <span>{t('workspace.copyProjectId')}</span>
                       </button>
                       <button
                         onClick={() => {
