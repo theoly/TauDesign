@@ -25,7 +25,7 @@
 | `ping` | flags |
 | `list_projects` | registry（缺文件时种子空镜像） |
 | `get_project_overview` / `get_screen` | disk / memory prefer |
-| `create_project` | FE bridge；默认 appData/projects；`openInUi` 默认 false |
+| `create_project` | FE bridge；默认「设置 → 默认项目路径」；`openInUi` 默认 false |
 | `upsert_screen` | Live + Headless；nid 注入；软 lint |
 | `set_text_by_nid` | Live + Headless |
 | `set_override` | Live + Headless; sanitize / lint_fail |

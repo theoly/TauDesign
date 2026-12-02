@@ -200,7 +200,7 @@ impl GatewayContext {
                 },
                 {
                     "name": "create_project",
-                    "description": "Create a new folder project (defaultTheme, empty screens). Requires writeEnabled. folderPath optional — defaults under appData/taudesign/projects. openInUi default false.",
+                    "description": "Create a new folder project (defaultTheme, empty screens). Requires writeEnabled. folderPath optional — defaults under the app Settings default project path. openInUi default false.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -571,11 +571,6 @@ impl GatewayContext {
         if device_profile != "pc" && device_profile != "mobile" {
             return Err(error_value(-32602, "deviceProfile must be pc or mobile"));
         }
-        let folder_path = args
-            .get("folderPath")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
         let open_in_ui = args
             .get("openInUi")
             .and_then(|v| v.as_bool())
@@ -588,23 +583,115 @@ impl GatewayContext {
             ));
         };
 
+        // Pre-assign identity + folder so a FE bridge_timeout can still recover
+        // when the WebView finished writing project.json but never completed the oneshot.
+        let project_id = crate::mcp::project_read::new_project_id();
+        let folder_path = args
+            .get("folderPath")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                crate::mcp::project_read::default_create_project_folder(
+                    &self.app_data_dir,
+                    name,
+                    &project_id,
+                )
+                .to_string_lossy()
+                .into_owned()
+            });
+
+        if let Err(e) = crate::project_fs::project_prepare_root(folder_path.clone()) {
+            return Ok(tool_text_result(
+                json!({ "error": "internal", "detail": e }),
+                true,
+            ));
+        }
+
         let payload = json!({
             "op": "create_project",
             "name": name,
             "deviceProfile": device_profile,
             "folderPath": folder_path,
+            "projectId": project_id,
             "appDataDir": self.app_data_dir.to_string_lossy(),
             "openInUi": open_in_ui
         });
+
+        let frame_width = if device_profile == "mobile" { 390 } else { 1440 };
+        let register = |id: &str, nm: &str, folder: &str, profile: &str| {
+            let _ = crate::mcp::project_read::upsert_registry_project(
+                &self.app_data_dir,
+                crate::mcp::project_read::RegistryProject {
+                    id: id.to_string(),
+                    name: nm.to_string(),
+                    device_profile: Some(profile.to_string()),
+                    frame_width: Some(frame_width),
+                    folder_path: Some(folder.to_string()),
+                    updated_at: Some(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0),
+                    ),
+                    screen_count: Some(0),
+                },
+            );
+        };
 
         match bridge.request_create_project(app, payload).await {
             Ok(result) => {
                 let is_error = result.get("ok").and_then(|v| v.as_bool()) == Some(false)
                     || (result.get("error").and_then(|v| v.as_str()).is_some()
                         && result.get("ok").and_then(|v| v.as_bool()) != Some(true));
+                if !is_error {
+                    let id = result
+                        .get("projectId")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&project_id);
+                    let nm = result
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(name);
+                    let folder = result
+                        .get("folderPath")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&folder_path);
+                    let profile = result
+                        .get("deviceProfile")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(device_profile);
+                    register(id, nm, folder, profile);
+                }
                 Ok(tool_text_result(result, is_error))
             }
-            Err(err) => Ok(tool_text_result(err, true)),
+            Err(err) => {
+                let timed_out = err.get("error").and_then(|v| v.as_str()) == Some("bridge_timeout");
+                let folder = std::path::Path::new(&folder_path);
+                if timed_out
+                    && crate::mcp::project_read::folder_has_project_json(
+                        folder,
+                        Some(&project_id),
+                    )
+                {
+                    register(&project_id, name, &folder_path, device_profile);
+                    return Ok(tool_text_result(
+                        json!({
+                            "ok": true,
+                            "projectId": project_id,
+                            "name": name,
+                            "deviceProfile": device_profile,
+                            "folderPath": folder_path,
+                            "openInUi": false,
+                            "recoveredAfterTimeout": true,
+                            "label": format!("[mcp] 新建工程: {name}"),
+                        }),
+                        false,
+                    ));
+                }
+                Ok(tool_text_result(err, true))
+            }
         }
     }
 

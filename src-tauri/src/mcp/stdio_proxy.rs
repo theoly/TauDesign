@@ -122,15 +122,12 @@ fn extract_json_from_http_body(body: &str) -> Result<Value, String> {
     Err("unrecognized upstream body".into())
 }
 
-pub async fn forward_rpc(
+async fn post_rpc(
     client: &reqwest::Client,
     upstream: &Upstream,
     session_id: &mut Option<String>,
     message: &Value,
-) -> Result<Option<Value>, String> {
-    if !upstream.enabled {
-        return Err("mcp_disabled".into());
-    }
+) -> Result<(reqwest::StatusCode, String, Option<String>), String> {
     let mut req = client
         .post(&upstream.mcp_url)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -146,16 +143,95 @@ pub async fn forward_rpc(
         .send()
         .await
         .map_err(|e| format!("mcp_unavailable: {e}"))?;
-    if let Some(sid) = resp.headers().get("mcp-session-id") {
-        if let Ok(s) = sid.to_str() {
-            *session_id = Some(s.to_string());
-        }
-    }
+    let new_sid = resp
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let status = resp.status();
     let body = resp
         .text()
         .await
         .map_err(|e| format!("read upstream: {e}"))?;
+    Ok((status, body, new_sid))
+}
+
+fn looks_like_session_not_found(status: reqwest::StatusCode, body: &str) -> bool {
+    status.as_u16() == 404 && body.contains("session_not_found")
+}
+
+/// After TauDesign restarts, discovery port/token may refresh while the proxy still
+/// holds a stale mcp-session-id. Clear it, re-initialize, then retry the original call.
+async fn recover_session(
+    client: &reqwest::Client,
+    upstream: &Upstream,
+    session_id: &mut Option<String>,
+) -> Result<(), String> {
+    *session_id = None;
+    let init = json!({
+        "jsonrpc": "2.0",
+        "id": "taudesign-proxy-reinit",
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": { "name": "taudesign-mcp-proxy", "version": "0.0.34" }
+        }
+    });
+    let (status, body, new_sid) = post_rpc(client, upstream, session_id, &init).await?;
+    if let Some(sid) = new_sid {
+        *session_id = Some(sid);
+    }
+    if !status.is_success() {
+        return Err(format!("session re-init failed: upstream http {}: {body}", status.as_u16()));
+    }
+    let _ = extract_json_from_http_body(&body)?;
+    // initialized notification (no id) — best effort
+    let _ = post_rpc(
+        client,
+        upstream,
+        session_id,
+        &json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        }),
+    )
+    .await;
+    Ok(())
+}
+
+pub async fn forward_rpc(
+    client: &reqwest::Client,
+    upstream: &Upstream,
+    session_id: &mut Option<String>,
+    message: &Value,
+) -> Result<Option<Value>, String> {
+    if !upstream.enabled {
+        return Err("mcp_disabled".into());
+    }
+    let (status, body, new_sid) = post_rpc(client, upstream, session_id, message).await?;
+    if let Some(sid) = new_sid {
+        *session_id = Some(sid);
+    }
+    if looks_like_session_not_found(status, &body) {
+        recover_session(client, upstream, session_id).await?;
+        let method = message.get("method").and_then(|v| v.as_str()).unwrap_or("");
+        // Don't double-initialize if the failed call was initialize itself.
+        if method == "initialize" {
+            return Ok(None);
+        }
+        let (status2, body2, new_sid2) = post_rpc(client, upstream, session_id, message).await?;
+        if let Some(sid) = new_sid2 {
+            *session_id = Some(sid);
+        }
+        if status2.as_u16() == 202 {
+            return Ok(None);
+        }
+        if !status2.is_success() {
+            return Err(format!("upstream http {}: {body2}", status2.as_u16()));
+        }
+        return Ok(Some(extract_json_from_http_body(&body2)?));
+    }
     if status.as_u16() == 202 {
         // notifications
         return Ok(None);
@@ -337,5 +413,17 @@ mod tests {
         assert!(cfg.contains("taudesign-mcp-proxy"));
         assert!(!cfg.contains("Authorization"));
         assert!(!cfg.contains("41737"));
+    }
+
+    #[test]
+    fn session_not_found_body_detection() {
+        assert!(looks_like_session_not_found(
+            reqwest::StatusCode::NOT_FOUND,
+            r#"{"error":"session_not_found"}"#
+        ));
+        assert!(!looks_like_session_not_found(
+            reqwest::StatusCode::NOT_FOUND,
+            r#"{"error":"other"}"#
+        ));
     }
 }

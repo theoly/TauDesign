@@ -5,7 +5,8 @@ import {
   newProjectId,
   type CreateProjectResult,
 } from './createProjectCore';
-import { invokeMcp, isDesktopRuntime } from './runtime';
+import { getMcpInvoke, isDesktopRuntime } from './runtime';
+import { useAppPreferencesStore } from '../../stores/useAppPreferencesStore';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 export const MCP_CREATE_PROJECT_EVENT = 'mcp-create-project';
@@ -15,13 +16,28 @@ export type CreateProjectRequest = {
   name?: string;
   deviceProfile?: 'pc' | 'mobile';
   folderPath?: string | null;
+  /** Legacy gateway field; used only when folderPath and default project path are both unset. */
   appDataDir?: string | null;
   openInUi?: boolean;
   projectId?: string;
 };
 
-async function complete(requestId: string, result: CreateProjectResult | { error: string; detail?: string }): Promise<void> {
-  await invokeMcp('mcp_complete_live_write', { requestId, result });
+/** Complete must surface IPC failures — silent null leaves Rust waiting until bridge_timeout. */
+async function complete(
+  requestId: string,
+  result: CreateProjectResult | { error: string; detail?: string },
+): Promise<void> {
+  const invoke = getMcpInvoke();
+  if (!invoke) {
+    throw new Error('mcp_complete_live_write unavailable (no Tauri invoke)');
+  }
+  await invoke('mcp_complete_live_write', { requestId, result });
+}
+
+function joinUnderAppDataProjects(appDataDir: string, name: string, projectId: string): string {
+  const base = appDataDir.replace(/[/\\]+$/, '');
+  const sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
+  return defaultMcpProjectFolder(`${base}${sep}taudesign${sep}projects`, name, projectId);
 }
 
 export async function dispatchCreateProject(
@@ -37,11 +53,20 @@ export async function dispatchCreateProject(
   const projectId = req.projectId?.trim() || newProjectId();
   let folderPath = req.folderPath?.trim() || '';
   if (!folderPath) {
-    const appData = req.appDataDir?.trim();
-    if (!appData) {
-      return { error: 'invalid_patch', detail: 'folderPath or appDataDir required' };
+    const prefs = useAppPreferencesStore.getState();
+    const root =
+      prefs.defaultProjectPath?.trim() || (await prefs.ensureDefaultProjectPath()) || null;
+    if (root) {
+      folderPath = defaultMcpProjectFolder(root, name, projectId);
+    } else if (req.appDataDir?.trim()) {
+      folderPath = joinUnderAppDataProjects(req.appDataDir.trim(), name, projectId);
+    } else {
+      return {
+        error: 'invalid_patch',
+        detail:
+          'folderPath required (set Settings → default project path, or pass folderPath)',
+      };
     }
-    folderPath = defaultMcpProjectFolder(appData, name, projectId);
   }
 
   const created = await createFolderProject({
@@ -58,7 +83,7 @@ export async function dispatchCreateProject(
   if (req.openInUi) {
     try {
       useWorkspaceStore.getState().openProject(created.projectId);
-    } catch (e) {
+    } catch {
       return {
         ok: true,
         projectId: created.projectId,
@@ -84,14 +109,22 @@ export function startCreateProjectBridge(): () => void {
     const req = event.payload;
     if (!req?.requestId) return;
     void (async () => {
+      let result: CreateProjectResult | { error: string; detail?: string } = {
+        error: 'internal',
+        detail: 'create_project did not run',
+      };
       try {
-        const result = await dispatchCreateProject(req);
-        await complete(req.requestId, result);
+        result = await dispatchCreateProject(req);
       } catch (error) {
-        await complete(req.requestId, {
+        result = {
           error: 'internal',
           detail: error instanceof Error ? error.message : String(error),
-        });
+        };
+      }
+      try {
+        await complete(req.requestId, result);
+      } catch (error) {
+        console.warn('[agent-mcp] mcp_complete_live_write failed', error);
       }
     })();
   }).then((fn) => {

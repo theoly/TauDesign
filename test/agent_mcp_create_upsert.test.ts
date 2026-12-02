@@ -53,10 +53,9 @@ describe('agent MCP create_project + upsert_screen headless', () => {
     for (const id of createdIds.splice(0)) removeMeta(id);
   });
 
-  test('default folder path nests under appData/taudesign/projects', () => {
-    const path = defaultMcpProjectFolder('/tmp/appdata', 'My App', 'proj_abc123xyz');
-    expect(path).toContain('/tmp/appdata/taudesign/projects/');
-    expect(path.endsWith('.aidesign')).toBe(true);
+  test('default folder path nests under Settings default project path', () => {
+    const path = defaultMcpProjectFolder('/Users/me/Documents/TauDesign', 'My App', 'proj_abc123xyz');
+    expect(path).toBe('/Users/me/Documents/TauDesign/My-App-abc123xyz.aidesign');
   });
 
   test('createFolderProject registers meta and upsert writes HTML + history', async () => {
