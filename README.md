@@ -121,7 +121,7 @@ Full walkthrough, error codes, and resources: [doc/agent-mcp/README.md](./doc/ag
 ### Enable in TauDesign
 
 1. Launch the desktop app (`pnpm tauri dev` or an installed build).
-2. Open **Settings → MCP**. Leave **Enable MCP** on. Turn on **Allow writes** only when the agent should edit designs.
+2. Open **Settings → MCP**. MCP and **Allow writes** are on by default; turn writes off for read-only.
 3. Prefer **Copy Cursor config** / **Copy setup pack** — these are **stdio** (`command: taudesign-mcp-proxy`), stable across port changes. Open-project copies include `projectId`.
 4. Project list: **Settings** or **TauDesign → Settings…** for app-wide options. Card **⋯ → Copy for Agent** still embeds `projectId` (and port for humans); Hosts should use the stdio proxy.
 
@@ -151,10 +151,10 @@ Prefer in-app **Copy agent instructions**, **Copy setup pack**, or project **Cop
 ```markdown
 ## TauDesign MCP
 - Host transport: stdio `taudesign-mcp-proxy` (copy from Settings); no hand-filled port/Bearer.
-- Prefer explicit `projectId` (paste or `list_projects`); never guess “latest” or open arbitrary paths.
+- Prefer explicit `projectId` (paste / list_projects / create_project); never guess “latest”.
 - Read: list_projects → get_project_overview → get_screen (`data-nid`).
-- Write (if enabled): set_text_by_nid / set_override / apply_token_patch only; no whole-HTML regex; no frame Tailwind; deviceProfile immutable; History `[mcp]`.
-- projectId: YOUR_PROJECT_ID
+- Write (if enabled): create_project → upsert_screen → set_text_by_nid / set_override / apply_token_patch.
+- upsert_screen is controlled full HTML (nid inject + History), not regex replace; no frame Tailwind; deviceProfile immutable after create.
 ```
 
 ### Tools at a glance
@@ -162,14 +162,16 @@ Prefer in-app **Copy agent instructions**, **Copy setup pack**, or project **Cop
 | Tool | Required args | Notes |
 | --- | --- | --- |
 | `ping` | — | Health + `writeEnabled` |
-| `list_projects` | — | Registered workspace projects |
+| `list_projects` | — | Registered workspace projects (empty OK) |
 | `get_project_overview` | `projectId?` | Screens, tokens stub, selection if open |
 | `get_screen` | `screenId` | Full HTML with `data-nid` |
+| `create_project` | `name`, `deviceProfile` | New folder project; optional `folderPath` / `openInUi` |
+| `upsert_screen` | `html` | Create/replace screen HTML; soft `lint` warnings |
 | `set_text_by_nid` | `screenId`, `nid`, `text` | Needs write; History |
 | `set_override` | `screenId`, `nid`, `declarations` | L4 overrides; lint / sanitize |
 | `apply_token_patch` | `patch` | Token merge; rejects `deviceProfile` |
 
-Writes default **off**. Closing the MCP master switch disconnects all hosts.
+Writes default **on**. Closing the MCP master switch disconnects all hosts.
 
 ## For developers: Build from source
 

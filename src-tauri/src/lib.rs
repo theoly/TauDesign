@@ -1,4 +1,5 @@
 mod app_menu;
+mod clipboard_cmd;
 mod export_save;
 mod png_export;
 mod project_fs;
@@ -241,6 +242,7 @@ pub fn run() {
             app_menu::set_html_import_menu_enabled,
             app_menu::set_design_tasks_menu_enabled,
             project_fs::project_ensure_dir,
+            project_fs::project_prepare_root,
             project_fs::project_exists,
             project_fs::project_open_directory,
             project_fs::project_create_text_exclusive,
@@ -276,6 +278,7 @@ pub fn run() {
             mcp::mcp_publish_live_snapshot,
             mcp::mcp_clear_live_snapshot,
             mcp::mcp_complete_live_write,
+            clipboard_cmd::clipboard_write_text,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

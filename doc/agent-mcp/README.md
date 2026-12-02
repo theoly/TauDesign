@@ -10,7 +10,7 @@
 1. **必须运行桌面应用**（安装包或 `pnpm tauri dev`）。网关生命周期绑定桌面进程。
 2. 浏览器-only（`pnpm dev`）**没有** MCP。
 3. 工程须已在工作区注册；Agent **不能**用任意磁盘路径打开未注册工程。
-4. 默认：**MCP 开、写入关**。改稿前在设置打开 **允许写入**。
+4. 默认：**MCP 开、写入开**。可在设置关闭写入（只读）或关闭 MCP 总开关。
 
 ---
 
@@ -78,11 +78,10 @@ cargo build --manifest-path src-tauri/Cargo.toml --bin taudesign-mcp-proxy
 ```markdown
 ## TauDesign MCP 约定
 - Host 用 stdio：`taudesign-mcp-proxy`（设置页复制）；不必手填 port / Bearer。
-- 用明确的 projectId（粘贴或 list_projects）；禁止猜「最近工程」或扫盘开路径。
+- 用明确的 projectId（粘贴 / list_projects / create_project）；禁止猜「最近工程」。
 - 读：list_projects → get_project_overview → get_screen；用 data-nid 定位。
-- 写（须开启写入）：只用 set_text_by_nid / set_override / apply_token_patch。
-- 禁止整页正则与画框内 Tailwind；deviceProfile 不可改；History 标签含 [mcp]。
-- 当前工程 ID：YOUR_PROJECT_ID
+- 写（须开启写入）：create_project → upsert_screen → set_text_by_nid / set_override / apply_token_patch。
+- upsert_screen = 受控整页（nid 注入 + History），不是正则替换；禁止画框内 Tailwind；deviceProfile 创建后不可改。
 ```
 
 实现源：`src/services/agentMcp/agentInstructions.ts`。
@@ -94,9 +93,11 @@ cargo build --manifest-path src-tauri/Cargo.toml --bin taudesign-mcp-proxy
 | Tool | 必填 | 说明 |
 | --- | --- | --- |
 | `ping` | — | 健康 / writeEnabled |
-| `list_projects` | — | 注册表 |
+| `list_projects` | — | 注册表（空列表合法） |
 | `get_project_overview` | `projectId?` | 画框与 Token 摘要 |
 | `get_screen` | `screenId` | HTML + `data-nid` |
+| `create_project` | `name`,`deviceProfile` | 新建文件夹工程；`folderPath?` / `openInUi?` |
+| `upsert_screen` | `html` | 新建/替换画框；软 lint 警告 |
 | `set_text_by_nid` | `screenId`,`nid`,`text` | 需写入 |
 | `set_override` | `screenId`,`nid`,`declarations` | L4 |
 | `apply_token_patch` | `patch` | 禁止改 deviceProfile |
@@ -110,6 +111,6 @@ Resources：`taudesign://projects`、`taudesign://active`、`taudesign://contrac
 ## 6. 安全与边界
 
 - 仅 loopback；本机可省略 Bearer；**不**经 MCP 外泄 AI Provider Key。  
-- 写入默认关。  
+- 写入默认开；可在设置关闭。  
 - Host **默认推荐 stdio sidecar**；应用内 HTTP `/mcp` 仍供代理转发。  
 - 应用退出 → 网关停；需 Agent 时保持桌面应用运行。

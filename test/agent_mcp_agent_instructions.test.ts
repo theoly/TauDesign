@@ -33,10 +33,13 @@ describe('agent_mcp agent instructions', () => {
     expect(text).not.toContain('**undetermined**');
   });
 
-  test('falls back to YOUR_PROJECT_ID when missing', () => {
+  test('guides list_projects or create_project when projectId missing', () => {
     const text = composeAgentInstructions({ locale: 'en', projectId: '  ' });
-    expect(text).toContain('YOUR_PROJECT_ID');
+    expect(text).not.toContain('YOUR_PROJECT_ID');
+    expect(text).toContain('create_project');
+    expect(text).toContain('list_projects');
     expect(text).toContain('writeEnabled');
+    expect(text).toContain('upsert_screen');
   });
 
   test('setup pack prefers stdio host config', () => {

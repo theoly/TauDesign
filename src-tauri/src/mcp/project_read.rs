@@ -71,11 +71,36 @@ pub fn registry_path(app_data: &Path) -> PathBuf {
     app_data.join("taudesign").join(REGISTRY_FILE)
 }
 
+/// Seed an empty registry mirror when missing so `list_projects` returns [] instead of
+/// `registry_stale` before the WebView has published (gateway may start before FE mount).
+pub fn ensure_registry_mirror(app_data: &Path) -> Result<(), ProjectReadError> {
+    let path = registry_path(app_data);
+    if path.is_file() {
+        return Ok(());
+    }
+    let parent = path.parent().ok_or_else(|| {
+        ProjectReadError::Io("invalid registry path".into())
+    })?;
+    fs::create_dir_all(parent).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    let mirror = serde_json::json!({ "revision": 0, "projects": [] });
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(&mirror).map_err(|e| {
+        ProjectReadError::Io(format!("serialize empty registry: {e}"))
+    })?;
+    fs::write(&tmp, json).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    fs::rename(&tmp, &path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    Ok(())
+}
+
 pub fn load_registry(app_data: &Path) -> Result<RegistryMirror, ProjectReadError> {
     let path = registry_path(app_data);
     if !path.is_file() {
+        // Best-effort seed; still stale if seed fails
+        let _ = ensure_registry_mirror(app_data);
+    }
+    if !path.is_file() {
         return Err(ProjectReadError::RegistryStale(
-            "project-registry.json missing; open TauDesign UI once to publish registry".into(),
+            "project-registry.json missing; keep TauDesign running so the UI can publish the registry, or call create_project".into(),
         ));
     }
     let raw = fs::read_to_string(&path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
@@ -389,11 +414,13 @@ pub fn screen_payload(
 pub fn contracts_markdown() -> &'static str {
     r#"# TauDesign MCP contracts
 
-- Target projects with explicit `projectId` (copy from project list) or open a project in the UI.
-- Never guess the "most recently updated" project.
+- Target projects with explicit `projectId` (copy from project list, `list_projects`, or `create_project`) or open a project in the UI.
+- Never guess the "most recently updated" project; do not open arbitrary unregistered disk paths.
 - Frame HTML uses `data-nid` and Token class whitelist — do not introduce Tailwind utilities in frames.
-- Device profile (`pc` / `mobile`) is immutable.
-- Writes (when enabled) must go through nid-safe tools + History; do not replace whole HTML via regex.
+- Device profile (`pc` / `mobile`) is immutable after create.
+- Writes (when enabled): `create_project`, `upsert_screen` (controlled full HTML + nid inject + History), `set_text_by_nid`, `set_override`, `apply_token_patch`.
+- `upsert_screen` is **not** whole-HTML regex replace: parse / nid inject / History commit only.
+- Empty registry is valid (no projects yet); use `create_project` or open the UI once to register folder projects.
 "#
 }
 
@@ -480,6 +507,18 @@ mod tests {
 
         let list = list_projects_payload(&app_data).unwrap();
         assert_eq!(list["revision"], 3);
+
+        // Cold-start empty registry
+        let empty_app = std::env::temp_dir().join(format!(
+            "td-mcp-empty-reg-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&empty_app);
+        ensure_registry_mirror(&empty_app).unwrap();
+        let empty_list = list_projects_payload(&empty_app).unwrap();
+        assert_eq!(empty_list["revision"], 0);
+        assert_eq!(empty_list["projects"].as_array().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&empty_app);
 
         write_whitelist_cache(
             &app_data,

@@ -197,6 +197,36 @@ impl GatewayContext {
                         "required": ["patch"],
                         "additionalProperties": false
                     }
+                },
+                {
+                    "name": "create_project",
+                    "description": "Create a new folder project (defaultTheme, empty screens). Requires writeEnabled. folderPath optional — defaults under appData/taudesign/projects. openInUi default false.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "deviceProfile": { "type": "string", "enum": ["pc", "mobile"] },
+                            "folderPath": { "type": "string" },
+                            "openInUi": { "type": "boolean" }
+                        },
+                        "required": ["name", "deviceProfile"],
+                        "additionalProperties": false
+                    }
+                },
+                {
+                    "name": "upsert_screen",
+                    "description": "Create or replace a screen with full HTML (nid inject + History [mcp]; soft tokenLint warnings). Not regex replace. Requires writeEnabled.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "projectId": { "type": "string" },
+                            "html": { "type": "string" },
+                            "screenId": { "type": "string" },
+                            "name": { "type": "string" }
+                        },
+                        "required": ["html"],
+                        "additionalProperties": false
+                    }
                 }
             ]
         }))
@@ -274,6 +304,8 @@ impl GatewayContext {
             "set_text_by_nid" => self.handle_set_text_by_nid(&args, write).await,
             "set_override" => self.handle_set_override(&args, write).await,
             "apply_token_patch" => self.handle_apply_token_patch(&args, write).await,
+            "create_project" => self.handle_create_project(&args, write).await,
+            "upsert_screen" => self.handle_upsert_screen(&args, write).await,
             _ => Err(error_value(-32602, &format!("Unknown tool: {name}"))),
         }
     }
@@ -518,6 +550,112 @@ impl GatewayContext {
         .await
     }
 
+    async fn handle_create_project(
+        &self,
+        args: &Value,
+        write: Option<(&AppHandle, &WriteBridge)>,
+    ) -> Result<Value, JsonRpcErrorObj> {
+        if !self.write_enabled {
+            return self.write_disabled_result();
+        }
+        let name = args
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| error_value(-32602, "name required"))?;
+        let device_profile = args
+            .get("deviceProfile")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| error_value(-32602, "deviceProfile required"))?;
+        if device_profile != "pc" && device_profile != "mobile" {
+            return Err(error_value(-32602, "deviceProfile must be pc or mobile"));
+        }
+        let folder_path = args
+            .get("folderPath")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let open_in_ui = args
+            .get("openInUi")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        let Some((app, bridge)) = write else {
+            return Ok(tool_text_result(
+                json!({ "error": "internal", "detail": "write bridge unavailable" }),
+                true,
+            ));
+        };
+
+        let payload = json!({
+            "op": "create_project",
+            "name": name,
+            "deviceProfile": device_profile,
+            "folderPath": folder_path,
+            "appDataDir": self.app_data_dir.to_string_lossy(),
+            "openInUi": open_in_ui
+        });
+
+        match bridge.request_create_project(app, payload).await {
+            Ok(result) => {
+                let is_error = result.get("ok").and_then(|v| v.as_bool()) == Some(false)
+                    || (result.get("error").and_then(|v| v.as_str()).is_some()
+                        && result.get("ok").and_then(|v| v.as_bool()) != Some(true));
+                Ok(tool_text_result(result, is_error))
+            }
+            Err(err) => Ok(tool_text_result(err, true)),
+        }
+    }
+
+    async fn handle_upsert_screen(
+        &self,
+        args: &Value,
+        write: Option<(&AppHandle, &WriteBridge)>,
+    ) -> Result<Value, JsonRpcErrorObj> {
+        if !self.write_enabled {
+            return self.write_disabled_result();
+        }
+        let html = args
+            .get("html")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| error_value(-32602, "html required"))?;
+        let screen_id = args.get("screenId").and_then(|v| v.as_str());
+        let name = args.get("name").and_then(|v| v.as_str());
+        let explicit = args.get("projectId").and_then(|v| v.as_str());
+        let project_id = match resolve_project_id(
+            explicit,
+            self.open_in_ui,
+            self.ui_open_project_id.as_deref(),
+        ) {
+            Ok(id) => id,
+            Err(e) => return Ok(tool_text_result(read_err_json(&e), true)),
+        };
+
+        self.route_write(
+            &project_id,
+            write,
+            json!({
+                "op": "upsert_screen",
+                "projectId": project_id,
+                "html": html,
+                "screenId": screen_id,
+                "name": name
+            }),
+            |folder| {
+                json!({
+                    "op": "upsert_screen",
+                    "projectId": project_id,
+                    "folderPath": folder,
+                    "html": html,
+                    "screenId": screen_id,
+                    "name": name
+                })
+            },
+        )
+        .await
+    }
+
     fn handle_resources_list(&self) -> Result<Value, JsonRpcErrorObj> {
         Ok(json!({
             "resources": [
@@ -732,8 +870,8 @@ fn read_err_json(err: &ProjectReadError) -> Value {
         "error": err.code(),
         "detail": err.message(),
         "hint": match err {
-            ProjectReadError::ProjectIdRequired => Some("Call list_projects or copy project ID from the project list"),
-            ProjectReadError::RegistryStale(_) => Some("Open TauDesign so the UI publishes project-registry.json"),
+            ProjectReadError::ProjectIdRequired => Some("Call list_projects, create_project, or copy project ID from the project list"),
+            ProjectReadError::RegistryStale(_) => Some("Keep TauDesign running; empty registry is seeded on gateway start — retry list_projects or call create_project"),
             _ => None
         }
     })
@@ -803,6 +941,34 @@ mod tests {
         assert!(names.contains(&"list_projects"));
         assert!(names.contains(&"get_project_overview"));
         assert!(names.contains(&"get_screen"));
+        assert!(names.contains(&"create_project"));
+        assert!(names.contains(&"upsert_screen"));
+    }
+
+    #[tokio::test]
+    async fn create_project_write_disabled() {
+        let g = ctx(PathBuf::from("/tmp"));
+        let params = json!({
+            "name": "create_project",
+            "arguments": { "name": "Demo", "deviceProfile": "pc" }
+        });
+        let result = g.handle_tools_call(&params, None).await.unwrap();
+        assert_eq!(result["isError"], true);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("write_disabled"));
+    }
+
+    #[tokio::test]
+    async fn upsert_screen_write_disabled() {
+        let g = ctx(PathBuf::from("/tmp"));
+        let params = json!({
+            "name": "upsert_screen",
+            "arguments": { "projectId": "p1", "html": "<div class=\"p-4\">Hi</div>" }
+        });
+        let result = g.handle_tools_call(&params, None).await.unwrap();
+        assert_eq!(result["isError"], true);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("write_disabled"));
     }
 
     #[tokio::test]

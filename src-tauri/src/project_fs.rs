@@ -222,6 +222,28 @@ pub fn project_ensure_dir(root: String, rel: String) -> Result<(), String> {
     controlled_directory(&root,&rel).map(|_|())
 }
 
+/// Create an absolute project root directory if missing (MCP create_project / first save).
+#[tauri::command]
+pub fn project_prepare_root(root: String) -> Result<(), String> {
+    let path = Path::new(&root);
+    if root.is_empty() || !path.is_absolute() {
+        return Err("工程目录必须是本地绝对路径".into());
+    }
+    if path.exists() {
+        let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err("工程路径不是可用目录".into());
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(path).map_err(|e| e.to_string())?;
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("工程目录创建后状态异常".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn project_exists(root: String, rel: String) -> Result<bool, String> {
     let _project_guard=crate::project_snapshot::guard(&root,&rel)?;

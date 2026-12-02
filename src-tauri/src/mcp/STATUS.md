@@ -15,7 +15,7 @@ _Last updated: Sprint A0 (localhost gateway skeleton)_
   - `resources/list` — `taudesign://projects`, `taudesign://contracts` (stubs).
   - `resources/read` — stub (A2+).
 - **Tauri commands** (§1.1): `mcp_status`, `mcp_set_enabled`, `mcp_set_write_enabled`, `mcp_rotate_token`, `mcp_get_client_config`, `mcp_publish_registry`, `mcp_set_ui_context`, `mcp_publish_live_snapshot` / `mcp_clear_live_snapshot` (stubs).
-- **Defaults**: `enabled=true`, `writeEnabled=false`; gateway starts from `setup` via `tauri::async_runtime::spawn` (no second Tokio runtime).
+- **Defaults**: `enabled=true`, `writeEnabled=true`; gateway starts from `setup` via `tauri::async_runtime::spawn` (no second Tokio runtime).
 - **Unit tests**: `mcp::auth::*`, `mcp::gateway::bind_finds_a_port_in_range`.
 
 ## Not yet (A1+)

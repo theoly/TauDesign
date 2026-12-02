@@ -1,5 +1,5 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { applyHeadlessSetTextByNid } from './headlessSession';
+import { applyHeadlessSetTextByNid, applyHeadlessUpsertScreen } from './headlessSession';
 import type { LiveWriteResult } from './liveWrite';
 import { applyHeadlessSetOverride, applyHeadlessTokenPatch, type StyleWriteResult } from './styleWrite';
 import { invokeMcp, isDesktopRuntime } from './runtime';
@@ -10,10 +10,12 @@ export type HeadlessWriteRequest = {
   requestId: string;
   projectId: string;
   folderPath: string;
-  op?: 'set_text_by_nid' | 'set_override' | 'apply_token_patch';
+  op?: 'set_text_by_nid' | 'set_override' | 'apply_token_patch' | 'upsert_screen';
   screenId?: string;
   nid?: string;
   text?: string;
+  html?: string;
+  name?: string;
   declarations?: Record<string, string>;
   escaped?: boolean;
   patch?: unknown;
@@ -55,6 +57,18 @@ async function dispatchHeadless(
       projectId: req.projectId,
       folderPath: req.folderPath,
       patch: req.patch ?? {},
+    });
+  }
+  if (op === 'upsert_screen') {
+    if (req.html === undefined) {
+      return { error: 'invalid_patch', detail: 'html required' };
+    }
+    return applyHeadlessUpsertScreen({
+      projectId: req.projectId,
+      folderPath: req.folderPath,
+      html: req.html,
+      screenId: req.screenId,
+      name: req.name,
     });
   }
   if (!req.screenId || !req.nid || req.text === undefined) {

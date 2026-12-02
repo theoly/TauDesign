@@ -91,7 +91,7 @@ export const en = {
     mcpEnabled: 'Enable MCP gateway',
     mcpEnabledHint: 'When off, the listener stops and agents receive mcp_disabled.',
     mcpWriteEnabled: 'Allow agent writes',
-    mcpWriteEnabledHint: 'Off by default. When on, agents mutate screens through the History pipeline (Phase B).',
+    mcpWriteEnabledHint: 'On by default. When off, agents are read-only; when on, writes go through History and can be Undone.',
     mcpWritePhaseB: 'Phase B: write tools are not available yet',
     mcpRotateToken: 'Rotate Bearer token',
     mcpRotating: 'Rotating…',
@@ -108,7 +108,7 @@ export const en = {
     mcpHostConfigTitle: 'Host configuration',
     mcpHostConfigHint: 'Copy the stdio command config (command = taudesign-mcp-proxy). Keep this app running; the proxy reads the live port from discovery.',
     mcpAgentPackTitle: 'Agent instructions',
-    mcpAgentPackHint: 'Includes projectId and stdio guidance; port is debug-only. Replace YOUR_PROJECT_ID if no project is open.',
+    mcpAgentPackHint: 'Includes projectId (or list_projects / create_project guidance) and stdio notes; port is debug-only.',
     mcpStatusTitle: 'Runtime status',
     mcpPort: 'Port',
     mcpBaseUrl: 'Base URL',
@@ -397,8 +397,14 @@ export const en = {
     copyAgentInstructionsDone: 'Copied agent instructions (with project ID)',
     copyAgentInstructionsDoneWithPort: 'Copied agent instructions (projectId + port {port})',
     copyAgentInstructionsFailed: 'Failed to copy agent instructions',
+    copyAgentInstructionsManual: 'System clipboard unavailable — opened a manual copy box',
+    copyAgentInstructionsManualTitle: 'Copy agent instructions manually',
+    copyAgentInstructionsManualHint:
+      'When the text is selected, press ⌘C (Windows: Ctrl+C), or tap the button to retry the clipboard.',
     copyAgentInstructionsNeedPort:
-      'Could not read MCP port — start the desktop app and enable MCP in Settings',
+      'Could not read MCP status — start the desktop app and enable MCP in Settings',
+    copyAgentInstructionsDoneStdio:
+      'Copied agent instructions (projectId + stdio; missing port does not block the proxy)',
     openSettings: 'Settings',
     removeFromList: 'Remove from list',
     removeFromListTitle: 'Remove from the list only; project data is kept',

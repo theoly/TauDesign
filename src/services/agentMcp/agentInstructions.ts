@@ -12,9 +12,9 @@ export type AgentInstructionsInput = {
   port?: number | null;
 };
 
-function resolveProjectId(projectId?: string | null): string {
+function resolveProjectId(projectId?: string | null): string | null {
   const id = projectId?.trim();
-  return id && id.length > 0 ? id : 'YOUR_PROJECT_ID';
+  return id && id.length > 0 ? id : null;
 }
 
 function portValue(input: AgentInstructionsInput): string | null {
@@ -27,11 +27,19 @@ export function composeAgentInstructions(input: AgentInstructionsInput = {}): st
   const locale = input.locale ?? 'en';
   const projectId = resolveProjectId(input.projectId);
   const nameLine =
-    input.projectName?.trim() && projectId !== 'YOUR_PROJECT_ID'
+    input.projectName?.trim() && projectId
       ? locale === 'zh-CN'
         ? `- 工程名称：${input.projectName.trim()}`
         : `- Project name: ${input.projectName.trim()}`
       : null;
+  const projectIdLine =
+    locale === 'zh-CN'
+      ? projectId
+        ? `- projectId：\`${projectId}\``
+        : '- projectId：未指定 → 先 `list_projects` 按名称匹配，或 `create_project` 新建后使用返回的 id'
+      : projectId
+        ? `- projectId: \`${projectId}\``
+        : '- projectId: not set → call `list_projects` (match by name) or `create_project` and use the returned id';
   const writeLine =
     locale === 'zh-CN'
       ? `- 写入开关（应用内）：${input.writeEnabled ? '已开启' : '关闭（只读；改稿前请在 设置→MCP 打开「允许写入」）'}`
@@ -62,28 +70,28 @@ export function composeAgentInstructions(input: AgentInstructionsInput = {}): st
       '',
       '### 目标工程',
       nameLine,
-      `- projectId：\`${projectId}\``,
+      projectIdLine,
       transportLine,
       mcpLine,
       writeLine,
       portLine,
       '',
       '### 锚定规则',
-      '- 优先使用明确的 `projectId`（用户粘贴或 `list_projects` 按名称匹配）。',
+      '- 优先使用明确的 `projectId`（用户粘贴、`list_projects` 按名称匹配，或 `create_project` 返回值）。',
       '- 禁止猜测「最近更新的工程」，禁止用任意磁盘路径打开未注册工程。',
       '- 若该工程已在 TauDesign 画布打开，可省略 `projectId`。',
       '',
       '### 读流程',
-      '1. `list_projects`（或 Resource `taudesign://projects`）',
+      '1. `list_projects`（或 Resource `taudesign://projects`；空列表合法）',
       '2. `get_project_overview`（带 projectId）',
       '3. `get_screen`（projectId + screenId；HTML 含稳定 `data-nid`）',
       '4. 可选：`taudesign://project/{id}/tokens`、`…/selection`、`taudesign://contracts`',
       '',
       '### 写流程（仅 writeEnabled）',
       '1. 用 `ping` 确认 `writeEnabled`',
-      '2. 只用 `set_text_by_nid` / `set_override` / `apply_token_patch`',
-      '3. 禁止整页 HTML 正则替换；画框内禁止 Tailwind 任意类',
-      '4. `deviceProfile`（`pc` / `mobile`）不可修改',
+      '2. 从零：`create_project` → `upsert_screen`（完整 HTML，nid 注入 + History；非正则替换）→ 再用 `set_text_by_nid` / `set_override` / `apply_token_patch` 打磨',
+      '3. 画框内禁止 Tailwind 任意类；`upsert_screen` 可能返回 `lint` 警告（仍接受写入）',
+      '4. `deviceProfile`（`pc` / `mobile`）创建后不可修改',
       '5. 变更走 History（标签含 `[mcp]`），用户可在应用内 Undo',
       '',
       '### 安装提示',
@@ -101,28 +109,28 @@ export function composeAgentInstructions(input: AgentInstructionsInput = {}): st
     '',
     '### Project',
     nameLine,
-    `- projectId: \`${projectId}\``,
+    projectIdLine,
     transportLine,
     mcpLine,
     writeLine,
     portLine,
     '',
     '### Targeting',
-    '- Prefer an explicit `projectId` (user paste, or `list_projects` matched by name).',
+    '- Prefer an explicit `projectId` (user paste, `list_projects` by name, or `create_project` result).',
     '- Do not guess the “most recently updated” project or open arbitrary disk paths.',
     '- If that project is open in the TauDesign canvas, you may omit `projectId`.',
     '',
     '### Read',
-    '1. `list_projects` (or resource `taudesign://projects`)',
+    '1. `list_projects` (or resource `taudesign://projects`; empty list is valid)',
     '2. `get_project_overview` with `projectId`',
     '3. `get_screen` with `projectId` + `screenId` (HTML has stable `data-nid`)',
     '4. Optional: `taudesign://project/{id}/tokens`, `…/selection`, `taudesign://contracts`',
     '',
     '### Write (only if writeEnabled)',
     '1. Confirm with `ping` that writeEnabled is true',
-    '2. Use only `set_text_by_nid`, `set_override`, or `apply_token_patch`',
-    '3. No whole-HTML regex replaces; no Tailwind utilities inside frames',
-    '4. `deviceProfile` (`pc` / `mobile`) is immutable',
+    '2. From scratch: `create_project` → `upsert_screen` (full HTML, nid inject + History; not regex replace) → polish with `set_text_by_nid` / `set_override` / `apply_token_patch`',
+    '3. No Tailwind utilities inside frames; `upsert_screen` may return `lint` warnings (write still accepted)',
+    '4. `deviceProfile` (`pc` / `mobile`) is immutable after create',
     '5. Edits go through History (`[mcp]` labels); the user can Undo in the app',
     '',
     '### Install note',

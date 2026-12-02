@@ -30,6 +30,7 @@ import { useLocaleStore, useT } from './stores/useLocaleStore';
 import { isDesktopRuntime } from './services/storage/folderPicker';
 import {
   publishRegistryMirror,
+  startCreateProjectBridge,
   startHeadlessWriteBridge,
   startLiveSnapshotBridge,
   startLiveWriteBridge,
@@ -194,10 +195,12 @@ export const App: React.FC = () => {
     const stopSnap = startLiveSnapshotBridge();
     const stopLiveWrite = startLiveWriteBridge();
     const stopHeadlessWrite = startHeadlessWriteBridge();
+    const stopCreateProject = startCreateProjectBridge();
     return () => {
       stopSnap();
       stopLiveWrite();
       stopHeadlessWrite();
+      stopCreateProject();
     };
   }, []);
 

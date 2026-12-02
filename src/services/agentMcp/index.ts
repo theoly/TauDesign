@@ -11,6 +11,7 @@ export {
   composeMcpAgentSetupPack,
 } from './agentInstructions';
 export { fetchMcpStatus, mcpPortFromStatus } from './mcpStatus';
+export { writeTextToClipboard } from './clipboard';
 export type { McpLiveSnapshotNotify } from './bridge';
 export {
   agentMcpSync,
@@ -36,9 +37,23 @@ export {
 } from './liveWrite';
 export {
   applyHeadlessSetTextByNid,
+  applyHeadlessUpsertScreen,
   HeadlessProjectSession,
 } from './headlessSession';
 export { startHeadlessWriteBridge } from './headlessWrite';
+export {
+  createFolderProject,
+  defaultMcpProjectFolder,
+  newProjectId,
+} from './createProjectCore';
+export { dispatchCreateProject, startCreateProjectBridge } from './createProjectWrite';
+export {
+  applyLiveUpsertScreen,
+} from './liveWrite';
+export {
+  lintScreenHtml,
+  normalizeScreenHtml,
+} from './screenWriteCore';
 export {
   applyLiveSetOverride,
   applyLiveTokenPatch,
