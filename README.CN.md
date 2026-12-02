@@ -179,7 +179,7 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 | `list_projects` | — | 工作区注册工程（空列表合法） |
 | `get_project_overview` | `projectId?` | 画框列表、Token 摘要 |
 | `get_screen` | `screenId` | 含 `data-nid` 的 HTML |
-| `create_project` | `name`, `deviceProfile` | 新建文件夹工程；`folderPath?` / `openInUi?` |
+| `create_project` | `name`, `deviceProfile` | 新建文件夹工程；未传 `folderPath` 时落在「设置 → 默认项目路径」；`openInUi?` |
 | `upsert_screen` | `html` | 新建或替换画框 HTML；返回 `lint` 警告 |
 | `set_text_by_nid` | `screenId`, `nid`, `text` | 需写入开；走 History |
 | `set_override` | `screenId`, `nid`, `declarations` | L4 覆盖；sanitize / lint |

@@ -37,7 +37,7 @@ describe('settings menu bridge', () => {
     });
     await flush();
     handler();
-    expect(opens).toEqual([{ scope: 'general', tab: 'provider' }]);
+    expect(opens).toEqual([{ scope: 'general', tab: 'general' }]);
 
     useWorkspaceStore.setState({ view: 'workspace', activeProjectId: 'proj' });
     handler();

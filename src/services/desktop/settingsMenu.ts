@@ -5,7 +5,7 @@ import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 export const SETTINGS_MENU_EVENT = 'menu:open-settings';
 export const OPEN_SETTINGS_EVENT = 'app:open-settings';
 
-export type SettingsTab = 'provider' | 'quick_prompts' | 'project' | 'mcp';
+export type SettingsTab = 'general' | 'provider' | 'quick_prompts' | 'project' | 'mcp';
 export type SettingsScope = 'general' | 'project';
 
 export type OpenSettingsDetail = {
@@ -44,7 +44,9 @@ export function bindSettingsMenu(
   let unlisten: (() => void) | undefined;
   void native
     .listen(() => {
-      if (!disposed) onOpen({ scope: resolveSettingsScope(), tab: 'provider' });
+      if (disposed) return;
+      const scope = resolveSettingsScope();
+      onOpen({ scope, tab: scope === 'general' ? 'general' : 'provider' });
     })
     .then((cleanup) => {
       if (disposed) {

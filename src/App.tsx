@@ -166,8 +166,8 @@ export const App: React.FC = () => {
       useWorkspaceStore.getState().activeProjectId
         ? 'project'
         : 'general');
-    let tab = detail.tab ?? 'provider';
-    if (scope === 'general' && tab === 'project') tab = 'provider';
+    let tab = detail.tab ?? (scope === 'general' ? 'general' : 'provider');
+    if (scope === 'general' && tab === 'project') tab = 'general';
     setSettingsScope(scope);
     setSettingsTab(tab);
     setShowSettingsModal(true);
@@ -223,7 +223,7 @@ export const App: React.FC = () => {
       {view === 'workspace' ? (
         <Workspace key={activeProjectId} />
       ) : (
-        <ProjectManager onOpenSettings={() => openSettings({ scope: 'general', tab: 'provider' })} />
+        <ProjectManager onOpenSettings={() => openSettings({ scope: 'general', tab: 'general' })} />
       )}
       {view === 'workspace' && showHtmlImport && (
         <HtmlImportDialog key={activeProjectId} onClose={() => setShowHtmlImport(false)} />

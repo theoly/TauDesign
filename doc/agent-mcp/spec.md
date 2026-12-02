@@ -221,7 +221,7 @@ Bearer Token；非 loopback → 403；可疑 Origin → 拒绝。
 | `set_text_by_nid` | `projectId?`,`screenId`,`nid`,`text` | textNode + History | write_disabled / not_editable / migrate_required |
 | `set_override` | `projectId?`,`screenId`,`nid`,… | L4 + sanitize | write_disabled / lint_fail |
 | `apply_token_patch` | `projectId?`,`patch` | Token 合并 + History | write_disabled / invalid_patch |
-| `create_project` | `name`,`deviceProfile`,`folderPath?`,`openInUi?` | 文件夹工程 + registry；默认 theme；`openInUi` 默认 false | write_disabled / invalid_patch |
+| `create_project` | `name`,`deviceProfile`,`folderPath?`,`openInUi?` | 文件夹工程 + registry；默认 theme；未传 `folderPath` 时落在应用「默认项目路径」下；`openInUi` 默认 false | write_disabled / invalid_patch |
 | `upsert_screen` | `projectId?`,`html`,`screenId?`,`name?` | 受控整页 HTML（nid 注入 + History）；软 lint 警告；**非**正则替换 | write_disabled / invalid_html / migrate_required |
 
 **P0**：ping、list_projects、overview、get_screen、resources 列表、工程列表复制 ID（UI 已做）。  

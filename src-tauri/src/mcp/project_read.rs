@@ -1,9 +1,11 @@
 //! Disk-backed project reads from registry mirror + project folder (Sprint A2).
 
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const REGISTRY_FILE: &str = "project-registry.json";
 pub const WHITELIST_CACHE_DIR: &str = "whitelist-cache";
@@ -26,7 +28,7 @@ pub struct RegistryProject {
     pub screen_count: Option<u32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryMirror {
     pub revision: u64,
@@ -105,6 +107,112 @@ pub fn load_registry(app_data: &Path) -> Result<RegistryMirror, ProjectReadError
     }
     let raw = fs::read_to_string(&path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
     serde_json::from_str(&raw).map_err(|e| ProjectReadError::Io(format!("parse registry: {e}")))
+}
+
+fn write_registry_mirror(app_data: &Path, mirror: &RegistryMirror) -> Result<(), ProjectReadError> {
+    let path = registry_path(app_data);
+    let parent = path.parent().ok_or_else(|| ProjectReadError::Io("invalid registry path".into()))?;
+    fs::create_dir_all(parent).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(mirror)
+        .map_err(|e| ProjectReadError::Io(format!("serialize registry: {e}")))?;
+    fs::write(&tmp, json).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    fs::rename(&tmp, &path).map_err(|e| ProjectReadError::Io(e.to_string()))?;
+    Ok(())
+}
+
+/// Insert or replace one project row in the on-disk MCP registry (merge, never wipe others).
+pub fn upsert_registry_project(
+    app_data: &Path,
+    project: RegistryProject,
+) -> Result<RegistryMirror, ProjectReadError> {
+    let _ = ensure_registry_mirror(app_data);
+    let mut mirror = load_registry(app_data)?;
+    if let Some(existing) = mirror.projects.iter_mut().find(|p| p.id == project.id) {
+        *existing = project;
+    } else {
+        mirror.projects.push(project);
+    }
+    mirror.revision = mirror.revision.saturating_add(1);
+    write_registry_mirror(app_data, &mirror)?;
+    Ok(mirror)
+}
+
+/// True when `{folder}/project.json` exists and parses with a matching id (when provided).
+pub fn folder_has_project_json(folder: &Path, expected_id: Option<&str>) -> bool {
+    let path = folder.join("project.json");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return false;
+    };
+    match expected_id {
+        None => value.get("id").and_then(|v| v.as_str()).is_some(),
+        Some(id) => value.get("id").and_then(|v| v.as_str()) == Some(id),
+    }
+}
+
+fn safe_project_segment(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.trim().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ('\u{4e00}'..='\u{9fff}').contains(&ch) {
+            out.push(ch);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    let sliced: String = trimmed.chars().take(48).collect();
+    if sliced.is_empty() {
+        "project".into()
+    } else {
+        sliced
+    }
+}
+
+/// Default MCP create folder: `{appData}/taudesign/projects/{safe}-{short}.aidesign`.
+pub fn default_create_project_folder(app_data: &Path, name: &str, project_id: &str) -> PathBuf {
+    let short = project_id
+        .strip_prefix("proj_")
+        .unwrap_or(project_id)
+        .chars()
+        .take(12)
+        .collect::<String>();
+    let folder_name = format!("{}-{}.aidesign", safe_project_segment(name), short);
+    app_data
+        .join("taudesign")
+        .join("projects")
+        .join(folder_name)
+}
+
+pub fn new_project_id() -> String {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let mut bytes = [0u8; 4];
+    RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+    let suffix = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    format!(
+        "proj_{}_{}",
+        radix_fmt_base36(millis as u64),
+        &suffix[..8.min(suffix.len())]
+    )
+}
+
+fn radix_fmt_base36(mut n: u64) -> String {
+    if n == 0 {
+        return "0".into();
+    }
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    while n > 0 {
+        out.push(DIGITS[(n % 36) as usize]);
+        n /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_else(|_| "0".into())
 }
 
 pub fn resolve_project_id(
@@ -441,6 +549,38 @@ mod tests {
             resolve_project_id(Some("explicit"), true, Some("p1")).unwrap(),
             "explicit"
         );
+    }
+
+    #[test]
+    fn upsert_registry_merges_and_default_folder_nests() {
+        let app_data = std::env::temp_dir().join(format!("td-reg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&app_data);
+        fs::create_dir_all(&app_data).unwrap();
+        let folder = default_create_project_folder(&app_data, "Starfate", "proj_abc123xyz999");
+        assert!(folder
+            .to_string_lossy()
+            .contains("taudesign/projects/Starfate-abc123xyz999.aidesign"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("project.json"), r#"{"id":"proj_abc123xyz999","name":"Starfate"}"#)
+            .unwrap();
+        assert!(folder_has_project_json(&folder, Some("proj_abc123xyz999")));
+        upsert_registry_project(
+            &app_data,
+            RegistryProject {
+                id: "proj_abc123xyz999".into(),
+                name: "Starfate".into(),
+                device_profile: Some("mobile".into()),
+                frame_width: Some(390),
+                folder_path: Some(folder.to_string_lossy().into_owned()),
+                updated_at: Some(1),
+                screen_count: Some(0),
+            },
+        )
+        .unwrap();
+        let mirror = load_registry(&app_data).unwrap();
+        assert_eq!(mirror.projects.len(), 1);
+        assert_eq!(mirror.projects[0].id, "proj_abc123xyz999");
+        let _ = fs::remove_dir_all(&app_data);
     }
 
     #[test]

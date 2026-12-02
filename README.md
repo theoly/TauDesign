@@ -165,7 +165,7 @@ Prefer in-app **Copy agent instructions**, **Copy setup pack**, or project **Cop
 | `list_projects` | — | Registered workspace projects (empty OK) |
 | `get_project_overview` | `projectId?` | Screens, tokens stub, selection if open |
 | `get_screen` | `screenId` | Full HTML with `data-nid` |
-| `create_project` | `name`, `deviceProfile` | New folder project; optional `folderPath` / `openInUi` |
+| `create_project` | `name`, `deviceProfile` | New folder project; without `folderPath` uses Settings → default project path; optional `openInUi` |
 | `upsert_screen` | `html` | Create/replace screen HTML; soft `lint` warnings |
 | `set_text_by_nid` | `screenId`, `nid`, `text` | Needs write; History |
 | `set_override` | `screenId`, `nid`, `declarations` | L4 overrides; lint / sanitize |

@@ -46,16 +46,19 @@ function safeSegment(name: string): string {
   return s || 'project';
 }
 
-/** Default under `{appDataDir}/taudesign/projects/{safe}-{short}.aidesign`. */
+/**
+ * Default under `{defaultProjectPath}/{safe}-{short}.aidesign`.
+ * `defaultProjectPath` is the app preference parent directory (not appData).
+ */
 export function defaultMcpProjectFolder(
-  appDataDir: string,
+  defaultProjectPath: string,
   name: string,
   projectId: string,
 ): string {
   const short = projectId.replace(/^proj_/, '').slice(0, 12);
-  const base = appDataDir.replace(/[/\\]+$/, '');
+  const base = defaultProjectPath.replace(/[/\\]+$/, '');
   const sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
-  return `${base}${sep}taudesign${sep}projects${sep}${safeSegment(name)}-${short}.aidesign`;
+  return `${base}${sep}${safeSegment(name)}-${short}.aidesign`;
 }
 
 export function newProjectId(): string {

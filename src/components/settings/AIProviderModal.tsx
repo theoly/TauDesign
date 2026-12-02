@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Server,
   FolderOpen,
+  Settings2,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -29,11 +30,13 @@ import {
 } from 'lucide-react';
 import { QuickPromptsConfigPanel } from './QuickPromptsConfigPanel';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel';
+import { GeneralSettingsPanel } from './GeneralSettingsPanel';
 import { McpSettings } from './McpSettings';
 import { isDesktopRuntime } from '../../services/storage/folderPicker';
 import { useT } from '../../stores/useLocaleStore';
+import type { SettingsTab } from '../../services/desktop/settingsMenu';
 
-type SettingsTab = 'provider' | 'quick_prompts' | 'project' | 'mcp';
+export type { SettingsTab };
 
 interface AIProviderModalProps {
   onClose: () => void;
@@ -46,7 +49,7 @@ interface AIProviderModalProps {
 }
 
 function normalizeInitialTab(tab: SettingsTab, showProjectTab: boolean): SettingsTab {
-  if (!showProjectTab && tab === 'project') return 'provider';
+  if (!showProjectTab && tab === 'project') return 'general';
   return tab;
 }
 
@@ -332,6 +335,18 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({
               {t('header.settings')}
             </span>
             <div className="flex flex-wrap items-center gap-1.5 bg-host-sunken p-1 rounded-xl border border-host-border">
+              <button
+                type="button"
+                onClick={() => setActiveTab('general')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${
+                  activeTab === 'general'
+                    ? 'bg-host-accent-subtle text-host-brand border-host-accent/40 shadow-sm'
+                    : 'border-transparent text-host-secondary hover:text-host-primary hover:bg-host-elevated'
+                }`}
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                <span>{t('settings.tabGeneral')}</span>
+              </button>
               {showProjectTab && (
                 <button type="button" onClick={() => setActiveTab('project')}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${activeTab === 'project'
@@ -390,7 +405,9 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({
           <span className="min-w-0"><span className="font-medium">{t('settings.autoDesignRules')}</span>
             <span className="mt-1 block leading-relaxed text-host-secondary">{t('settings.autoDesignRulesHint')}</span></span>
         </label>}
-        {activeTab === 'project' && showProjectTab ? (
+        {activeTab === 'general' ? (
+          <GeneralSettingsPanel />
+        ) : activeTab === 'project' && showProjectTab ? (
           <ProjectSettingsPanel />
         ) : activeTab === 'quick_prompts' ? (
           <QuickPromptsConfigPanel />

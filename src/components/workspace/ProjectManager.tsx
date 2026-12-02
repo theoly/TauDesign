@@ -14,8 +14,10 @@ import {
 import { localizedPresetLabel } from '../../utils/themePresetLabels';
 import { ProjectMeta } from '../../utils/projectRegistry';
 import { folderDisplayName, isDesktopRuntime, pickProjectFolder } from '../../services/storage/folderPicker';
+import { previewProjectFolderUnderDefault } from '../../services/storage/defaultProjectPath';
 import { DesignSystemVisualPreview } from '../theme/DesignSystemVisualPreview';
 import { useProjectStore } from '../../stores/useProjectStore';
+import { useAppPreferencesStore } from '../../stores/useAppPreferencesStore';
 import { CustomDesignSystemBuilder } from './CustomDesignSystemBuilder';
 import { DEFAULT_CUSTOM_DESIGN_SYSTEM, generateCustomDesignSystems } from '../../utils/customDesignSystem';
 import type { DesignSystem } from '../../types/designSystem';
@@ -24,6 +26,7 @@ import { writeTextToClipboard } from '../../services/agentMcp/clipboard';
 import { fetchMcpStatus, mcpPortFromStatus } from '../../services/agentMcp/mcpStatus';
 import { t as tStatic } from '../../i18n';
 import { getUiLocale, useT } from '../../stores/useLocaleStore';
+import { openAppSettings } from '../../services/desktop/settingsMenu';
 import {
   AlertTriangle,
   Check,
@@ -167,8 +170,12 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   const t = useT();
   const { createProject } = useWorkspaceStore();
   const isDesktop = isDesktopRuntime();
+  const defaultProjectPath = useAppPreferencesStore((s) => s.defaultProjectPath);
+  const ensureDefaultProjectPath = useAppPreferencesStore((s) => s.ensureDefaultProjectPath);
   const [name, setName] = useState(() => (initialFolderPath ? folderDisplayName(initialFolderPath) : tStatic('workspace.untitledProject', undefined, getUiLocale())));
-  const [folderPath, setFolderPath] = useState<string | undefined>(initialFolderPath);
+  /** When set, user explicitly picked a project root (overrides default parent). */
+  const [customFolderPath, setCustomFolderPath] = useState<string | undefined>(initialFolderPath);
+  const [folderError, setFolderError] = useState('');
   const [device, setDevice] = useState<'pc' | 'mobile'>('pc');
   const [useCustomNavigation, setUseCustomNavigation] = useState(false);
   const [referenceDeviceId, setReferenceDeviceId] = useState('pc-standard');
@@ -181,6 +188,16 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   const [customTheme, setCustomTheme] = useState<DesignSystem | null>(() =>
     generateCustomDesignSystems(DEFAULT_CUSTOM_DESIGN_SYSTEM, 0, getUiLocale())[0].theme,
   );
+
+  useEffect(() => {
+    if (isDesktop && !initialFolderPath) void ensureDefaultProjectPath();
+  }, [isDesktop, initialFolderPath, ensureDefaultProjectPath]);
+
+  const previewUnderDefault =
+    isDesktop && !customFolderPath && defaultProjectPath
+      ? previewProjectFolderUnderDefault(defaultProjectPath, name.trim() || t('workspace.untitledProject'))
+      : undefined;
+  const displayFolderPath = customFolderPath ?? previewUnderDefault;
 
   const filteredPresets = useMemo(() => {
     const q = searchPreset.trim().toLowerCase();
@@ -220,16 +237,30 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   const handlePickFolder = async () => {
     const picked = await pickProjectFolder(t('workspace.pickFolderTitle'));
     if (picked) {
-      setFolderPath(picked);
+      setCustomFolderPath(picked);
+      setFolderError('');
       if (name === t('workspace.untitledProject') || !name.trim()) {
         setName(folderDisplayName(picked));
       }
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!currentTheme) return;
-    const trimmed = name.trim() || (folderPath ? folderDisplayName(folderPath) : t('workspace.untitledProject'));
+    setFolderError('');
+    const trimmed =
+      name.trim() ||
+      (displayFolderPath ? folderDisplayName(displayFolderPath) : t('workspace.untitledProject'));
+    let folderPath = customFolderPath;
+    if (isDesktop && !folderPath) {
+      const root =
+        defaultProjectPath?.trim() || (await ensureDefaultProjectPath()) || null;
+      if (!root) {
+        setFolderError(t('settings.defaultProjectPathRequired'));
+        return;
+      }
+      folderPath = previewProjectFolderUnderDefault(root, trimmed);
+    }
     const decisions: string[] = [];
     if (domain !== 'none') {
       const dMap: Record<string, string[]> = {
@@ -275,7 +306,9 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && submit()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submit();
+                }}
                 className="w-full bg-host-sunken border border-host-border rounded-lg px-3 py-2 text-host-primary text-xs focus:outline-none focus:border-host-accent"
               />
             </div>
@@ -313,41 +346,71 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
 
             <ReferenceDeviceOption settings={{ deviceProfile: device, frameWidth: device === 'mobile' ? 390 : 1440, viewportGuideHeight: device === 'mobile' ? 844 : 900, referenceDevice, useCustomNavigation, showViewportGuide: true, colorMode: 'light', lodBudget: 12 }} onChange={setReferenceDeviceId} />
             {device === 'mobile' && <label className="flex items-center gap-2 text-xs text-host-primary"><input type="checkbox" aria-label={t('workspace.customNav')} checked={useCustomNavigation} onChange={event => setUseCustomNavigation(event.target.checked)} />{t('workspace.customNav')}<span className="text-[10px] text-host-tertiary">{t('workspace.customNavHint')}</span></label>}
-            {/* 3. Folder Path (Desktop) */}
+            {/* 3. Folder Path (Desktop) — folder projects only; no in-app storage for new apps */}
             {isDesktop && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-semibold text-host-secondary uppercase tracking-wider">
                     {t('workspace.projectFolder')}
                   </label>
-                  {folderPath && (
-                    <button
-                      type="button"
-                      onClick={() => setFolderPath(undefined)}
-                      className="text-[10px] text-host-tertiary hover:text-host-primary underline transition"
-                    >
-                      {t('workspace.useBuiltinStorage')}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {customFolderPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomFolderPath(undefined);
+                          setFolderError('');
+                        }}
+                        className="text-[10px] text-host-tertiary hover:text-host-primary underline transition"
+                      >
+                        {t('workspace.useDefaultProjectPath')}
+                      </button>
+                    )}
+                    {!defaultProjectPath && !customFolderPath && (
+                      <button
+                        type="button"
+                        onClick={() => openAppSettings({ scope: 'general', tab: 'general' })}
+                        className="text-[10px] text-host-brand hover:underline transition"
+                      >
+                        {t('settings.tabGeneral')}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <div
                     className="flex-1 bg-host-sunken border border-host-border rounded-lg px-3 py-2 text-host-primary text-xs truncate flex items-center gap-2"
-                    title={folderPath || t('workspace.folderUnspecified')}
+                    title={displayFolderPath || t('workspace.folderUnspecified')}
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-host-tertiary shrink-0" />
-                    <span className={`truncate ${folderPath ? 'text-host-primary font-mono text-[11px]' : 'text-host-tertiary italic'}`}>
-                      {folderPath ? folderPath : t('workspace.defaultBuiltinStorage')}
+                    <span
+                      className={`truncate ${
+                        displayFolderPath
+                          ? 'text-host-primary font-mono text-[11px]'
+                          : 'text-host-tertiary italic'
+                      }`}
+                    >
+                      {displayFolderPath
+                        ? displayFolderPath
+                        : t('workspace.folderMissingDefault')}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={handlePickFolder}
+                    onClick={() => void handlePickFolder()}
                     className="px-3 py-2 bg-host-elevated hover:bg-host-sunken border border-host-border text-host-primary font-medium rounded-lg text-xs transition shrink-0"
                   >
-                    {folderPath ? t('workspace.changeFolder') : t('workspace.chooseFolder')}
+                    {customFolderPath ? t('workspace.changeFolder') : t('workspace.chooseFolder')}
                   </button>
                 </div>
+                {!customFolderPath && defaultProjectPath && (
+                  <p className="text-[10px] text-host-tertiary">{t('workspace.defaultPathPreview')}</p>
+                )}
+                {folderError && (
+                  <p role="alert" className="text-[11px] text-host-danger leading-relaxed">
+                    {folderError}
+                  </p>
+                )}
               </div>
             )}
 
@@ -475,7 +538,7 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
               {t('common.cancel')}
             </button>
             <button
-              onClick={submit}
+              onClick={() => void submit()}
               disabled={!currentTheme}
               className="px-5 py-2 bg-host-accent hover:bg-host-accent-hover text-host-on-accent font-medium rounded-lg text-xs shadow transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
