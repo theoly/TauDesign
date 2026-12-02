@@ -73,7 +73,7 @@ const Workspace: React.FC = () => {
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'provider' | 'quick_prompts'>('provider');
+  const [settingsTab, setSettingsTab] = useState<'provider' | 'quick_prompts' | 'project' | 'mcp'>('provider');
   const [showAssetModal, setShowAssetModal] = useState(false);
   // T-AE-26/27: Polish 与 Restyle 共用同一面板——Polish 即队列只含一项的重塑
   const [restyleScope, setRestyleScope] = useState<'all' | string | null>(null);
@@ -88,7 +88,7 @@ const Workspace: React.FC = () => {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
-  const handleOpenSettings = (tab?: 'provider' | 'quick_prompts') => {
+  const handleOpenSettings = (tab?: 'provider' | 'quick_prompts' | 'project' | 'mcp') => {
     setSettingsTab(tab || 'provider');
     setShowSettingsModal(true);
   };
