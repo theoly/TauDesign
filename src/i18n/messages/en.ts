@@ -589,6 +589,10 @@ export const en = {
     settings: 'Settings',
     backToProjectsTitle: 'Save and return to projects',
     projects: 'Projects',
+    mcpActivityWriting: 'Agent is writing…',
+    mcpActivityDone: 'MCP updated',
+    mcpActivityDisk: 'MCP wrote disk',
+    mcpActivityFailed: 'MCP failed',
   },
   sidebar: {
     screens: 'Screens',

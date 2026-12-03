@@ -3,6 +3,7 @@ import { parseHtmlCopy } from '../../utils/htmlDocument';
 import { inspectText, setTextByNid } from '../../utils/textNode';
 import { useProjectStore } from '../../stores/useProjectStore';
 import { getMcpInvoke, isDesktopRuntime } from './runtime';
+import { reportMcpWriteBegin, reportMcpWriteResult } from './mcpActivity';
 import { applyLiveSetOverride, applyLiveTokenPatch, type StyleWriteResult } from './styleWrite';
 import {
   lintScreenHtml,
@@ -221,14 +222,24 @@ export function startLiveWriteBridge(): () => void {
   void listen<LiveWriteRequest>(MCP_LIVE_WRITE_EVENT, (event) => {
     const req = event.payload;
     if (!req?.requestId) return;
+    const op = req.op ?? 'set_text_by_nid';
+    reportMcpWriteBegin({
+      mode: 'live',
+      op,
+      projectId: req.projectId,
+      screenId: req.screenId,
+    });
     try {
       const result = dispatchLive(req);
+      reportMcpWriteResult({ mode: 'live', op, projectId: req.projectId, result });
       void complete(req.requestId, result);
     } catch (error) {
-      void complete(req.requestId, {
+      const fail = {
         error: 'internal',
         detail: error instanceof Error ? error.message : String(error),
-      });
+      };
+      reportMcpWriteResult({ mode: 'live', op, projectId: req.projectId, result: fail });
+      void complete(req.requestId, fail);
     }
   }).then((fn) => {
     if (cancelled) fn();

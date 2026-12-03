@@ -18,6 +18,10 @@
 
 \* Host A08 / desktop B02 cannot be closed without running `pnpm tauri dev` + Cursor/Claude MCP config (see `test.md`).
 
+## Canvas activity (B08/B09)
+
+Live writes: Header badge + canvas loading + optional screen `MCP` badge; success `panToScreen` + toast. Headless: toast/badge only (disk / not open). UI never blocks oneshot complete.
+
 ## Tools
 
 | Tool | Impl |

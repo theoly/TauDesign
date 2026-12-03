@@ -255,9 +255,10 @@ await session.persist(); // 原子写盘 / 既有 save 管线
 | 设置 → MCP | 总开关（**默认开**）、写入开关（默认关）、Token 轮换、复制 Host 配置、active 工程展示 |
 | 工程列表 `⋯` | **复制项目 ID**（已实现：`workspace.copyProjectId*`） |
 | 状态微标 | MCP 关 / 只读开 / 写入开 三态 |
+| **画布活动反馈** | Live 写：顶栏徽章 + 画布 loading；目标画框 `MCP` 徽章；`upsert_screen` / 带 screenId 的写成功后 `panToScreen` 居中激活；toast 提示。Headless：仅顶栏/toast「已写磁盘」，不改 viewport |
 | 关闭应用 | 网关退出；discovery 标记 stale 或删除 |
 
-Web 非 Tauri：隐藏 MCP 设置。
+Web 非 Tauri：隐藏 MCP 设置。UI 反馈**不得**阻塞 tool oneshot 回执。
 
 ---
 
