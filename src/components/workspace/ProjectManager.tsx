@@ -14,22 +14,30 @@ import {
 import { localizedPresetLabel } from '../../utils/themePresetLabels';
 import { ProjectMeta } from '../../utils/projectRegistry';
 import { folderDisplayName, isDesktopRuntime, pickProjectFolder } from '../../services/storage/folderPicker';
+import { previewProjectFolderUnderDefault } from '../../services/storage/defaultProjectPath';
 import { DesignSystemVisualPreview } from '../theme/DesignSystemVisualPreview';
 import { useProjectStore } from '../../stores/useProjectStore';
+import { useAppPreferencesStore } from '../../stores/useAppPreferencesStore';
 import { CustomDesignSystemBuilder } from './CustomDesignSystemBuilder';
 import { DEFAULT_CUSTOM_DESIGN_SYSTEM, generateCustomDesignSystems } from '../../utils/customDesignSystem';
 import type { DesignSystem } from '../../types/designSystem';
+import { composeAgentInstructions } from '../../services/agentMcp/agentInstructions';
+import { writeTextToClipboard } from '../../services/agentMcp/clipboard';
+import { fetchMcpStatus, mcpPortFromStatus } from '../../services/agentMcp/mcpStatus';
 import { t as tStatic } from '../../i18n';
 import { getUiLocale, useT } from '../../stores/useLocaleStore';
+import { openAppSettings } from '../../services/desktop/settingsMenu';
 import {
   AlertTriangle,
   Check,
+  Copy,
   FolderOpen,
   Laptop,
   MoreHorizontal,
   Plus,
   HardDriveDownload,
   Search,
+  Settings,
   Smartphone,
   Sparkles,
   Trash2,
@@ -162,8 +170,12 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   const t = useT();
   const { createProject } = useWorkspaceStore();
   const isDesktop = isDesktopRuntime();
+  const defaultProjectPath = useAppPreferencesStore((s) => s.defaultProjectPath);
+  const ensureDefaultProjectPath = useAppPreferencesStore((s) => s.ensureDefaultProjectPath);
   const [name, setName] = useState(() => (initialFolderPath ? folderDisplayName(initialFolderPath) : tStatic('workspace.untitledProject', undefined, getUiLocale())));
-  const [folderPath, setFolderPath] = useState<string | undefined>(initialFolderPath);
+  /** When set, user explicitly picked a project root (overrides default parent). */
+  const [customFolderPath, setCustomFolderPath] = useState<string | undefined>(initialFolderPath);
+  const [folderError, setFolderError] = useState('');
   const [device, setDevice] = useState<'pc' | 'mobile'>('pc');
   const [useCustomNavigation, setUseCustomNavigation] = useState(false);
   const [referenceDeviceId, setReferenceDeviceId] = useState('pc-standard');
@@ -176,6 +188,16 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   const [customTheme, setCustomTheme] = useState<DesignSystem | null>(() =>
     generateCustomDesignSystems(DEFAULT_CUSTOM_DESIGN_SYSTEM, 0, getUiLocale())[0].theme,
   );
+
+  useEffect(() => {
+    if (isDesktop && !initialFolderPath) void ensureDefaultProjectPath();
+  }, [isDesktop, initialFolderPath, ensureDefaultProjectPath]);
+
+  const previewUnderDefault =
+    isDesktop && !customFolderPath && defaultProjectPath
+      ? previewProjectFolderUnderDefault(defaultProjectPath, name.trim() || t('workspace.untitledProject'))
+      : undefined;
+  const displayFolderPath = customFolderPath ?? previewUnderDefault;
 
   const filteredPresets = useMemo(() => {
     const q = searchPreset.trim().toLowerCase();
@@ -215,16 +237,30 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   const handlePickFolder = async () => {
     const picked = await pickProjectFolder(t('workspace.pickFolderTitle'));
     if (picked) {
-      setFolderPath(picked);
+      setCustomFolderPath(picked);
+      setFolderError('');
       if (name === t('workspace.untitledProject') || !name.trim()) {
         setName(folderDisplayName(picked));
       }
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!currentTheme) return;
-    const trimmed = name.trim() || (folderPath ? folderDisplayName(folderPath) : t('workspace.untitledProject'));
+    setFolderError('');
+    const trimmed =
+      name.trim() ||
+      (displayFolderPath ? folderDisplayName(displayFolderPath) : t('workspace.untitledProject'));
+    let folderPath = customFolderPath;
+    if (isDesktop && !folderPath) {
+      const root =
+        defaultProjectPath?.trim() || (await ensureDefaultProjectPath()) || null;
+      if (!root) {
+        setFolderError(t('settings.defaultProjectPathRequired'));
+        return;
+      }
+      folderPath = previewProjectFolderUnderDefault(root, trimmed);
+    }
     const decisions: string[] = [];
     if (domain !== 'none') {
       const dMap: Record<string, string[]> = {
@@ -270,7 +306,9 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && submit()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submit();
+                }}
                 className="w-full bg-host-sunken border border-host-border rounded-lg px-3 py-2 text-host-primary text-xs focus:outline-none focus:border-host-accent"
               />
             </div>
@@ -308,41 +346,71 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
 
             <ReferenceDeviceOption settings={{ deviceProfile: device, frameWidth: device === 'mobile' ? 390 : 1440, viewportGuideHeight: device === 'mobile' ? 844 : 900, referenceDevice, useCustomNavigation, showViewportGuide: true, colorMode: 'light', lodBudget: 12 }} onChange={setReferenceDeviceId} />
             {device === 'mobile' && <label className="flex items-center gap-2 text-xs text-host-primary"><input type="checkbox" aria-label={t('workspace.customNav')} checked={useCustomNavigation} onChange={event => setUseCustomNavigation(event.target.checked)} />{t('workspace.customNav')}<span className="text-[10px] text-host-tertiary">{t('workspace.customNavHint')}</span></label>}
-            {/* 3. Folder Path (Desktop) */}
+            {/* 3. Folder Path (Desktop) — folder projects only; no in-app storage for new apps */}
             {isDesktop && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-semibold text-host-secondary uppercase tracking-wider">
                     {t('workspace.projectFolder')}
                   </label>
-                  {folderPath && (
-                    <button
-                      type="button"
-                      onClick={() => setFolderPath(undefined)}
-                      className="text-[10px] text-host-tertiary hover:text-host-primary underline transition"
-                    >
-                      {t('workspace.useBuiltinStorage')}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {customFolderPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomFolderPath(undefined);
+                          setFolderError('');
+                        }}
+                        className="text-[10px] text-host-tertiary hover:text-host-primary underline transition"
+                      >
+                        {t('workspace.useDefaultProjectPath')}
+                      </button>
+                    )}
+                    {!defaultProjectPath && !customFolderPath && (
+                      <button
+                        type="button"
+                        onClick={() => openAppSettings({ scope: 'general', tab: 'general' })}
+                        className="text-[10px] text-host-brand hover:underline transition"
+                      >
+                        {t('settings.tabGeneral')}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <div
                     className="flex-1 bg-host-sunken border border-host-border rounded-lg px-3 py-2 text-host-primary text-xs truncate flex items-center gap-2"
-                    title={folderPath || t('workspace.folderUnspecified')}
+                    title={displayFolderPath || t('workspace.folderUnspecified')}
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-host-tertiary shrink-0" />
-                    <span className={`truncate ${folderPath ? 'text-host-primary font-mono text-[11px]' : 'text-host-tertiary italic'}`}>
-                      {folderPath ? folderPath : t('workspace.defaultBuiltinStorage')}
+                    <span
+                      className={`truncate ${
+                        displayFolderPath
+                          ? 'text-host-primary font-mono text-[11px]'
+                          : 'text-host-tertiary italic'
+                      }`}
+                    >
+                      {displayFolderPath
+                        ? displayFolderPath
+                        : t('workspace.folderMissingDefault')}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={handlePickFolder}
+                    onClick={() => void handlePickFolder()}
                     className="px-3 py-2 bg-host-elevated hover:bg-host-sunken border border-host-border text-host-primary font-medium rounded-lg text-xs transition shrink-0"
                   >
-                    {folderPath ? t('workspace.changeFolder') : t('workspace.chooseFolder')}
+                    {customFolderPath ? t('workspace.changeFolder') : t('workspace.chooseFolder')}
                   </button>
                 </div>
+                {!customFolderPath && defaultProjectPath && (
+                  <p className="text-[10px] text-host-tertiary">{t('workspace.defaultPathPreview')}</p>
+                )}
+                {folderError && (
+                  <p role="alert" className="text-[11px] text-host-danger leading-relaxed">
+                    {folderError}
+                  </p>
+                )}
               </div>
             )}
 
@@ -470,7 +538,7 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
               {t('common.cancel')}
             </button>
             <button
-              onClick={submit}
+              onClick={() => void submit()}
               disabled={!currentTheme}
               className="px-5 py-2 bg-host-accent hover:bg-host-accent-hover text-host-on-accent font-medium rounded-lg text-xs shadow transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -484,7 +552,7 @@ const NewProjectDialog: React.FC<{ initialFolderPath?: string; onClose: () => vo
   );
 };
 
-export const ProjectManager: React.FC = () => {
+export const ProjectManager: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenSettings }) => {
   const t = useT();
   const { projects, missingIds, refresh, openProject, renameProject, removeFromList, deleteProject, openLocalFolder, migrateProject,sourceTransitionError } =
     useWorkspaceStore();
@@ -495,6 +563,8 @@ export const ProjectManager: React.FC = () => {
   const [showNew, setShowNew] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ProjectMeta | null>(null);
+  /** When system clipboard is blocked, show selectable text for manual ⌘C. */
+  const [agentCopyFallback, setAgentCopyFallback] = useState<string | null>(null);
 
   useEffect(() => {
     refresh();
@@ -517,7 +587,22 @@ export const ProjectManager: React.FC = () => {
             <h1 className="text-lg font-bold text-host-primary">{t('app.name')}</h1>
             <p className="text-xs text-host-tertiary">{t('workspace.tagline')}</p>
           </div>
-          <LanguageMenu />
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-host-border bg-host-sunken text-host-secondary hover:text-host-primary hover:bg-host-elevated text-xs"
+                title={t('workspace.openSettings')}
+                aria-label={t('workspace.openSettings')}
+                data-testid="project-manager-settings"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t('workspace.openSettings')}</span>
+              </button>
+            )}
+            <LanguageMenu />
+          </div>
         </header>
 
         <div className="flex items-center gap-3 mb-6">
@@ -700,7 +785,7 @@ export const ProjectManager: React.FC = () => {
 
                   {menuFor === p.id && (
                     <div
-                      className="absolute right-2 top-[160px] w-40 bg-host-dialog border border-host-border-strong rounded-lg shadow-2xl py-1 z-20 text-[11px]"
+                      className="absolute right-2 top-[160px] w-52 bg-host-dialog border border-host-border-strong rounded-lg shadow-2xl py-1 z-20 text-[11px]"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -712,6 +797,69 @@ export const ProjectManager: React.FC = () => {
                         className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary"
                       >
                         {t('workspace.rename')}
+                      </button>
+                      <button
+                        onClick={() => {
+                          void navigator.clipboard.writeText(p.id).then(
+                            () => setNotice(t('workspace.copyProjectIdDone', { id: p.id })),
+                            () => setNotice(t('workspace.copyProjectIdFailed')),
+                          );
+                          setMenuFor(null);
+                        }}
+                        className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary flex items-center gap-1.5"
+                        title={p.id}
+                      >
+                        <Copy className="w-3 h-3 shrink-0" />
+                        <span>{t('workspace.copyProjectId')}</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMenuFor(null);
+                          void (async () => {
+                            // Instructions are useful without live status (stdio proxy needs no port).
+                            let port: number | null = null;
+                            let mcpEnabled: boolean | undefined;
+                            let writeEnabled: boolean | undefined;
+                            let baseUrl: string | null | undefined;
+                            try {
+                              const status = await fetchMcpStatus();
+                              port = mcpPortFromStatus(status);
+                              mcpEnabled = status.enabled;
+                              writeEnabled = status.writeEnabled;
+                              baseUrl = status.baseUrl;
+                            } catch {
+                              /* optional enrichment only */
+                            }
+                            const text = composeAgentInstructions({
+                              locale: getUiLocale(),
+                              projectId: p.id,
+                              projectName: p.name,
+                              port: port ?? undefined,
+                              baseUrl,
+                              mcpEnabled,
+                              writeEnabled,
+                            });
+                            try {
+                              await writeTextToClipboard(text);
+                              setNotice(
+                                port != null
+                                  ? t('workspace.copyAgentInstructionsDoneWithPort', {
+                                      port: String(port),
+                                    })
+                                  : t('workspace.copyAgentInstructionsDoneStdio'),
+                              );
+                            } catch {
+                              setAgentCopyFallback(text);
+                              setNotice(t('workspace.copyAgentInstructionsManual'));
+                            }
+                          })();
+                        }}
+                        className="w-full text-left px-3 py-1.5 hover:bg-host-elevated text-host-primary flex items-center gap-1.5"
+                        title={p.id}
+                        data-testid={`copy-agent-instructions-${p.id}`}
+                      >
+                        <Copy className="w-3 h-3 shrink-0" />
+                        <span>{t('workspace.copyAgentInstructions')}</span>
                       </button>
                       <button
                         onClick={() => {
@@ -750,6 +898,50 @@ export const ProjectManager: React.FC = () => {
             setTargetInitFolder(null);
           }}
         />
+      )}
+
+      {agentCopyFallback && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-host-dialog border border-host-border-strong rounded-xl shadow-2xl p-5 text-xs flex flex-col gap-3 max-h-[80vh]">
+            <h3 className="font-bold text-host-primary text-sm">
+              {t('workspace.copyAgentInstructionsManualTitle')}
+            </h3>
+            <p className="text-host-secondary leading-relaxed">
+              {t('workspace.copyAgentInstructionsManualHint')}
+            </p>
+            <textarea
+              readOnly
+              autoFocus
+              value={agentCopyFallback}
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-full min-h-[220px] max-h-[50vh] rounded-lg border border-host-border bg-host-sunken text-host-primary font-mono text-[11px] p-3 resize-y"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAgentCopyFallback(null)}
+                className="px-4 py-2 bg-host-sunken hover:bg-host-elevated border border-host-border text-host-primary rounded-lg"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void writeTextToClipboard(agentCopyFallback)
+                    .then(() => {
+                      setAgentCopyFallback(null);
+                      setNotice(t('workspace.copyAgentInstructionsDone'));
+                    })
+                    .catch(() => undefined);
+                }}
+                className="px-4 py-2 bg-host-accent hover:bg-host-accent-hover text-host-on-accent font-medium rounded-lg flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {t('workspace.copyAgentInstructions')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 删除是不可恢复操作，必须二次确认并说明后果 (PRD §3.0.1) */}

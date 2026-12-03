@@ -18,9 +18,11 @@ import {
   EyeOff,
   MessageSquare,
   Plus,
+  Plug,
   RefreshCw,
   Server,
   FolderOpen,
+  Settings2,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -28,21 +30,46 @@ import {
 } from 'lucide-react';
 import { QuickPromptsConfigPanel } from './QuickPromptsConfigPanel';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel';
+import { GeneralSettingsPanel } from './GeneralSettingsPanel';
+import { McpSettings } from './McpSettings';
+import { isDesktopRuntime } from '../../services/storage/folderPicker';
 import { useT } from '../../stores/useLocaleStore';
+import type { SettingsTab } from '../../services/desktop/settingsMenu';
+
+export type { SettingsTab };
 
 interface AIProviderModalProps {
   onClose: () => void;
-  initialTab?: 'provider' | 'quick_prompts' | 'project';
+  initialTab?: SettingsTab;
+  /** Hide project-only tab when opened from the project list / general app settings. */
+  showProjectTab?: boolean;
+  /** Prefer this project id when copying MCP agent instructions (open project). */
+  mcpProjectId?: string | null;
+  mcpProjectName?: string | null;
 }
 
-export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initialTab = 'provider' }) => {
+function normalizeInitialTab(tab: SettingsTab, showProjectTab: boolean): SettingsTab {
+  if (!showProjectTab && tab === 'project') return 'general';
+  return tab;
+}
+
+export const AIProviderModal: React.FC<AIProviderModalProps> = ({
+  onClose,
+  initialTab = 'provider',
+  showProjectTab = true,
+  mcpProjectId = null,
+  mcpProjectName = null,
+}) => {
   const t = useT();
   const providerLabel = (id: string, fallback: string) => {
     const key = `settings.providerNames.${id}`;
     const label = t(key);
     return label === key ? fallback : label;
   };
-  const [activeTab, setActiveTab] = useState<'provider' | 'quick_prompts' | 'project'>(initialTab);
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
+    normalizeInitialTab(initialTab, showProjectTab),
+  );
+  const showMcpTab = isDesktopRuntime();
   const { providers, bindings, addProvider, updateProvider, deleteProvider, setRoleBinding, setModelCapability, autoReferenceDesignRules, setAutoReferenceDesignRules } =
     useAIConfigStore();
   const { totalCalls, totalInputTokens, totalOutputTokens, totalEstimatedCostUsd, clearUsage } =
@@ -308,12 +335,26 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initi
               {t('header.settings')}
             </span>
             <div className="flex flex-wrap items-center gap-1.5 bg-host-sunken p-1 rounded-xl border border-host-border">
-              <button type="button" onClick={() => setActiveTab('project')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${activeTab === 'project'
-                  ? 'bg-host-accent-subtle text-host-brand border-host-accent/40 shadow-sm' : 'border-transparent text-host-secondary hover:text-host-primary hover:bg-host-elevated'}`}>
-                <FolderOpen className="w-3.5 h-3.5" />
-                <span>{t('settings.title')}</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('general')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${
+                  activeTab === 'general'
+                    ? 'bg-host-accent-subtle text-host-brand border-host-accent/40 shadow-sm'
+                    : 'border-transparent text-host-secondary hover:text-host-primary hover:bg-host-elevated'
+                }`}
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                <span>{t('settings.tabGeneral')}</span>
               </button>
+              {showProjectTab && (
+                <button type="button" onClick={() => setActiveTab('project')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${activeTab === 'project'
+                    ? 'bg-host-accent-subtle text-host-brand border-host-accent/40 shadow-sm' : 'border-transparent text-host-secondary hover:text-host-primary hover:bg-host-elevated'}`}>
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>{t('settings.title')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('provider')}
@@ -338,6 +379,20 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initi
                 <Sparkles className="w-3.5 h-3.5 text-host-warning" />
                 <span>{t('settings.tabQuickPrompts')}</span>
               </button>
+              {showMcpTab && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('mcp')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition border ${
+                    activeTab === 'mcp'
+                      ? 'bg-host-accent-subtle text-host-brand border-host-accent/40 shadow-sm'
+                      : 'border-transparent text-host-secondary hover:text-host-primary hover:bg-host-elevated'
+                  }`}
+                >
+                  <Plug className="w-3.5 h-3.5" />
+                  <span>{t('settings.tabMcp')}</span>
+                </button>
+              )}
             </div>
           </div>
           <button onClick={onClose} className="text-host-secondary hover:text-host-primary text-lg leading-none p-1" aria-label={t('common.close')}>
@@ -350,10 +405,14 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({ onClose, initi
           <span className="min-w-0"><span className="font-medium">{t('settings.autoDesignRules')}</span>
             <span className="mt-1 block leading-relaxed text-host-secondary">{t('settings.autoDesignRulesHint')}</span></span>
         </label>}
-        {activeTab === 'project' ? (
+        {activeTab === 'general' ? (
+          <GeneralSettingsPanel />
+        ) : activeTab === 'project' && showProjectTab ? (
           <ProjectSettingsPanel />
         ) : activeTab === 'quick_prompts' ? (
           <QuickPromptsConfigPanel />
+        ) : activeTab === 'mcp' ? (
+          <McpSettings projectId={mcpProjectId} projectName={mcpProjectName} />
         ) : (
           /* Content Layout */
           <div className="flex-1 flex overflow-hidden text-xs">

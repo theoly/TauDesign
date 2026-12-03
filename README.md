@@ -37,6 +37,7 @@ TauDesign helps product managers, designers, and makers turn product ideas, refe
 | **Visual editing** | Click any element to adjust spacing, alignment, and text safely; remove groups cleanly; and undo or redo changes at any time. |
 | **Proposal review** | Compare the original page and AI proposal side by side; choose to replace, keep both, or discard after built-in checks. |
 | **Export & handoff** | Export HTML and PNG files with built-in layout diagnostics, image checks, and saved delivery records. |
+| **Agent MCP** | Desktop loopback MCP for Cursor / Claude Code / Codex: read projects by `projectId`, optional nid-scoped writes with Undo. See [Agent MCP](#agent-mcp-desktop). |
 
 ## How the AI workflow works
 
@@ -110,6 +111,67 @@ TauDesign works with OpenAI-compatible APIs, Anthropic, Gemini, and local Ollama
 - **Privacy & AI requests:** When you run an AI task, your prompt and the selected context (referenced pages, images, or documents) are sent to the AI provider you configured. Your API keys are stored locally on your machine. If you prefer offline inference, you can connect a local model (such as Ollama), keeping in mind that remote fonts or external image links in a page may still load over the network.
 - **HTML export:** Packages your page with its styles and local assets (plus an optional manifest file). Remember to check any external links or fonts before handing off.
 - **PNG export:** Export at 1x, 2x, or 3x resolution for either the full page or the first screen. The desktop app uses native rendering for crisp results and reports any known rendering limitations (such as certain shadow effects).
+
+## Agent MCP (desktop)
+
+The desktop app exposes a local **MCP gateway** so coding agents (Cursor, Claude Code, Codex) can read—and optionally write—your TauDesign projects. Prefer the **stdio** sidecar `taudesign-mcp-proxy` (copy once from Settings); loopback does not require Bearer. The gateway starts with the app and stops when you quit. Browser-only `pnpm dev` does **not** run MCP.
+
+Full walkthrough, error codes, and resources: [doc/agent-mcp/README.md](./doc/agent-mcp/README.md). Design contract: [doc/agent-mcp/spec.md](./doc/agent-mcp/spec.md).
+
+### Enable in TauDesign
+
+1. Launch the desktop app (`pnpm tauri dev` or an installed build).
+2. Open **Settings → MCP**. MCP and **Allow writes** are on by default; turn writes off for read-only.
+3. Prefer **Copy Cursor config** / **Copy setup pack** — these are **stdio** (`command: taudesign-mcp-proxy`), stable across port changes. Open-project copies include `projectId`.
+4. Project list: **Settings** or **TauDesign → Settings…** for app-wide options. Card **⋯ → Copy for Agent** still embeds `projectId` (and port for humans); Hosts should use the stdio proxy.
+
+Debug discovery: `{appData}/taudesign/mcp-gateway.json`. Design notes: [doc/agent-mcp/stdio-proxy.md](./doc/agent-mcp/stdio-proxy.md).
+
+### Recommended install (stdio, once)
+
+```json
+{
+  "mcpServers": {
+    "taudesign": {
+      "command": "/Applications/TauDesign.app/Contents/MacOS/taudesign-mcp-proxy",
+      "args": []
+    }
+  }
+}
+```
+
+Dev: build `cargo build --manifest-path src-tauri/Cargo.toml --bin taudesign-mcp-proxy` and point `command` at `src-tauri/target/debug/taudesign-mcp-proxy`. Keep the desktop app running; the proxy reads the live port from discovery. Loopback does not require Bearer. Stdout is newline-delimited JSON (`{json}\n`), not `Content-Length` frames.
+
+Smoke check: host lists tools → `ping` → `list_projects`.
+
+### Agent instructions
+
+Prefer in-app **Copy agent instructions**, **Copy setup pack**, or project **Copy for Agent** (fills `projectId` + stdio guidance; port is debug-only). Manual template:
+
+```markdown
+## TauDesign MCP
+- Host transport: stdio `taudesign-mcp-proxy` (copy from Settings); no hand-filled port/Bearer.
+- Prefer explicit `projectId` (paste / list_projects / create_project); never guess “latest”.
+- Read: list_projects → get_project_overview → get_screen (`data-nid`).
+- Write (if enabled): create_project → upsert_screen → set_text_by_nid / set_override / apply_token_patch.
+- upsert_screen is controlled full HTML (nid inject + History), not regex replace; no frame Tailwind; deviceProfile immutable after create.
+```
+
+### Tools at a glance
+
+| Tool | Required args | Notes |
+| --- | --- | --- |
+| `ping` | — | Health + `writeEnabled` |
+| `list_projects` | — | Registered workspace projects (empty OK) |
+| `get_project_overview` | `projectId?` | Screens, tokens stub, selection if open |
+| `get_screen` | `screenId` | Full HTML with `data-nid` |
+| `create_project` | `name`, `deviceProfile` | New folder project; without `folderPath` uses Settings → default project path; optional `openInUi` |
+| `upsert_screen` | `html` | Create/replace screen HTML; soft `lint` warnings |
+| `set_text_by_nid` | `screenId`, `nid`, `text` | Needs write; History |
+| `set_override` | `screenId`, `nid`, `declarations` | L4 overrides; lint / sanitize |
+| `apply_token_patch` | `patch` | Token merge; rejects `deviceProfile` |
+
+Writes default **on**. Closing the MCP master switch disconnects all hosts.
 
 ## For developers: Build from source
 

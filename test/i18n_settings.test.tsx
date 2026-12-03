@@ -35,6 +35,7 @@ describe('i18n settings chrome', () => {
 
       expect(host.textContent).toContain(t('header.settings', undefined, 'zh-CN'));
       expect(host.textContent).toContain(t('settings.title', undefined, 'zh-CN'));
+      expect(host.textContent).toContain(t('settings.tabGeneral', undefined, 'zh-CN'));
       expect(host.textContent).toContain(t('settings.tabProvider', undefined, 'zh-CN'));
       expect(host.textContent).toContain(t('settings.tabQuickPrompts', undefined, 'zh-CN'));
       expect(host.textContent).toContain(t('settings.providerList', undefined, 'zh-CN'));

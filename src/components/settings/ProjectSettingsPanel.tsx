@@ -6,6 +6,7 @@ import { openProjectDirectory } from '../../services/storage/projectDirectory';
 import {MediaMigrationPanel} from './MediaMigrationPanel';
 import { LanguageSwitcher } from '../common/LanguageSwitcher';
 import { useT } from '../../stores/useLocaleStore';
+import { DefaultProjectPathSettings } from './DefaultProjectPathSettings';
 
 function ProjectDirectory({ folderPath }: { folderPath?: string }) {
   const t = useT();
@@ -66,6 +67,7 @@ export function ProjectSettingsPanel() {
         <p className="mt-1 text-xs text-host-secondary break-all">{t('settings.currentProject', { name })}</p>
       </div>
       <LanguageSwitcher />
+      <DefaultProjectPathSettings />
       <ProjectDirectory key={JSON.stringify([id, folderPath])} folderPath={folderPath} />
       <MediaMigrationPanel key={`media:${id}:${folderPath??''}`} />
     </div>

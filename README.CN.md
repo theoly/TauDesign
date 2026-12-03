@@ -37,6 +37,7 @@ TauDesign 将产品需求、参考图片和已有 HTML 转换为可编辑的高�
 | 可视化编辑 | 元素点选、间距与对齐、文本安全修改、容器级联删除及持久化撤销重做。 |
 | 候选比选 | 新旧页面并排展示，通过交付检查后可替换原版、两版保留或放弃候选。 |
 | 交付检查 | HTML/PNG 导出、资源核对、渲染诊断、候选预览及交付档案。 |
+| Agent MCP | 桌面本机 MCP：Cursor / Claude Code / Codex 按 `projectId` 读工程，可选 nid 级写入并可 Undo。见 [Agent MCP](#agent-mcp桌面端)。 |
 
 ### 先明确功能与信息
 
@@ -120,6 +121,71 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 - **HTML：** 内联项目样式和可解析资源，可选导出 Manifest 侧车文件。导入样式可能需要保留内部标识；交付时请检查外部资源依赖。
 - **PNG：** 支持 1x、2x、3x，以及整页长图或仅首屏。桌面端优先原生渲染并实测内容高度，浏览器环境可使用兼容回退；部分 WebKit 阴影等后端限制会明确提示。
 - **可移植性：** 导出结果可在未安装 TauDesign 的环境中查看，具体取决于资源依赖。静态或像素检查不能证明业务逻辑已实现，也不保证所有系统逐像素一致。
+
+## Agent MCP（桌面端）
+
+桌面应用内置本机 **MCP 网关**，供 Cursor、Claude Code、Codex 等 **单向**读写本地工程。推荐 Host 使用 **stdio** 代理 `taudesign-mcp-proxy`（设置里复制一次即可）；本机 loopback **不要求 Bearer**。网关随应用启停。纯浏览器 `pnpm dev` **无** MCP。
+
+完整使用说明、错误码与 Resources：[doc/agent-mcp/README.md](./doc/agent-mcp/README.md)。功能规范：[doc/agent-mcp/spec.md](./doc/agent-mcp/spec.md)。
+
+### 在应用内启用
+
+1. 启动桌面应用（安装包或 `pnpm tauri dev`）。
+2. **设置 → MCP**：默认已启用 MCP 与 **允许写入**；不需要改稿时可关掉写入。
+3. **推荐**复制 **stdio** 配置（`command: taudesign-mcp-proxy`）或 **一键复制安装包**；打开工程后复制指令会带上当前 `projectId`。不必再为每次重启改 port。
+4. 工程列表：**设置** / **TauDesign → 设置…** 做通用配置；卡片 **⋯ → 复制给 Agent** 仍可写入 `projectId`（及调试用端口）。
+
+调试发现文件：`{appData}/taudesign/mcp-gateway.json`。方案：[doc/agent-mcp/stdio-proxy.md](./doc/agent-mcp/stdio-proxy.md)。
+
+### 推荐安装（stdio，一次配置）
+
+设置 → MCP → **复制 Cursor 配置**（或应用内已填好的绝对路径）。形状如下：
+
+```json
+{
+  "mcpServers": {
+    "taudesign": {
+      "command": "/Applications/TauDesign.app/Contents/MacOS/taudesign-mcp-proxy",
+      "args": []
+    }
+  }
+}
+```
+
+开发态：`src-tauri/target/debug/taudesign-mcp-proxy`（先 `cargo build -p app --bin taudesign-mcp-proxy`）。保持 TauDesign 桌面应用运行；代理会读取 discovery 中的当前端口。本机 loopback 不要求 Bearer。代理 stdout 为 NDJSON（一行一条 `{json}\n`），不要按 LSP `Content-Length` 帧解析。
+
+自检：Host 能列出 tools → `ping` → `list_projects`。
+
+### Agent 指令
+
+优先用应用内 **复制 Agent 指令** / **一键复制安装包** / 工程 **复制给 Agent**（填入 `projectId` 与 stdio 说明；端口仅调试用）。手写模板：
+
+```markdown
+## TauDesign MCP 约定
+- Host 用 stdio：`taudesign-mcp-proxy`（设置页复制）；不必手填 port / Bearer。
+- 用明确的 projectId（list_projects / create_project / 用户粘贴）；禁止猜「最近工程」。
+- 读：list_projects → get_project_overview → get_screen；用 data-nid 定位。
+- 写（须开启写入）：create_project → upsert_screen → set_text_by_nid / set_override / apply_token_patch。
+- upsert_screen 为受控整页写入（nid 注入 + History），不是正则替换；禁止画框内 Tailwind；deviceProfile 创建后不可改。
+```
+
+详见 [doc/agent-mcp/README.md](./doc/agent-mcp/README.md)。
+
+### Tools 速查
+
+| Tool | 必填参数 | 说明 |
+| --- | --- | --- |
+| `ping` | — | 健康与 `writeEnabled` |
+| `list_projects` | — | 工作区注册工程（空列表合法） |
+| `get_project_overview` | `projectId?` | 画框列表、Token 摘要 |
+| `get_screen` | `screenId` | 含 `data-nid` 的 HTML |
+| `create_project` | `name`, `deviceProfile` | 新建文件夹工程；未传 `folderPath` 时落在「设置 → 默认项目路径」；`openInUi?` |
+| `upsert_screen` | `html` | 新建或替换画框 HTML；返回 `lint` 警告 |
+| `set_text_by_nid` | `screenId`, `nid`, `text` | 需写入开；走 History |
+| `set_override` | `screenId`, `nid`, `declarations` | L4 覆盖；sanitize / lint |
+| `apply_token_patch` | `patch` | Token 合并；拒绝改档位 |
+
+写入默认开启；关闭 MCP 总开关后 Host 无法连接。
 
 ## 从源码运行
 

@@ -1,12 +1,13 @@
 [package]
 name = "app"
-version = "0.0.30"
+version = "0.0.40"
 description = "A Tauri App"
 authors = ["you"]
 license = "LGPL-3.0-only"
 repository = ""
 edition = "2021"
 rust-version = "1.77.2"
+default-run = "app"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -30,6 +31,18 @@ futures-util = "0.3"
 png = "0.17"
 fs2 = "0.4.3"
 sha2 = "0.10"
+axum = "0.8"
+tokio = { version = "1", features = ["net", "sync", "macros", "time", "rt-multi-thread", "io-util", "io-std", "fs"] }
+rand = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
+
+[[bin]]
+name = "taudesign-mcp-proxy"
+path = "src/bin/taudesign_mcp_proxy.rs"
 
 # 高保真 PNG 导出 (doc/feature/high-fidelity-png-export)：
 # 走 WKWebView.createPDF 整页渲染 + CoreGraphics 栅格化，版本与 tauri/wry 依赖树保持一致
@@ -38,7 +51,7 @@ objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSData", "NSError"] }
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKPDFConfiguration", "WKSnapshotConfiguration", "block2"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImage", "NSImageRep", "NSGraphicsContext", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImage", "NSImageRep", "NSGraphicsContext", "NSPasteboard", "NSPasteboardItem", "objc2-core-graphics"] }
 objc2-core-foundation = { version = "0.3", features = ["CFData", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3", features = [
     "CGPDFDocument",

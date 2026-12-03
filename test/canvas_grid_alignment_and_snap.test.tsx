@@ -100,7 +100,13 @@ describe('工作区网格线对齐与自动吸附避让 (Canvas Grid Alignment &
   });
 
   test('CHK-F-03: 移动页面时，画布实时呈现发光的对齐网格线（水平吸附线 / 垂直列线）并在释放时清除', async () => {
+    // Full-suite workers share the store. Leftover screens mount ScreenFrame
+    // (which clears guides on mouseup) and a leftover staged compare hides guides.
     useProjectStore.setState({
+      screens: {},
+      screenOrder: [],
+      activeScreenId: null,
+      stagedScreen: null,
       activeSnapGuides: {
         horizontalY: 120,
         verticalX: 100,
