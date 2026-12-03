@@ -6,6 +6,7 @@ import {
   type CreateProjectResult,
 } from './createProjectCore';
 import { getMcpInvoke, isDesktopRuntime } from './runtime';
+import { syncCreatedProjectToUi } from './projectCreatedSync';
 import { useAppPreferencesStore } from '../../stores/useAppPreferencesStore';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
@@ -13,6 +14,8 @@ export const MCP_CREATE_PROJECT_EVENT = 'mcp-create-project';
 
 export type CreateProjectRequest = {
   requestId: string;
+  /** When set by Rust after native create, FE only syncs/opens — does not recreate. */
+  op?: string;
   name?: string;
   deviceProfile?: 'pc' | 'mobile';
   folderPath?: string | null;
@@ -43,6 +46,33 @@ function joinUnderAppDataProjects(appDataDir: string, name: string, projectId: s
 export async function dispatchCreateProject(
   req: Omit<CreateProjectRequest, 'requestId'>,
 ): Promise<CreateProjectResult | { error: string; detail?: string }> {
+  // Rust already wrote disk+registry; FE only syncs UI / opens.
+  if (req.op === 'open_created_project') {
+    const projectId = req.projectId?.trim();
+    const folderPath = req.folderPath?.trim();
+    const name = req.name?.trim() || 'Untitled';
+    const deviceProfile = req.deviceProfile === 'mobile' ? 'mobile' : 'pc';
+    if (!projectId || !folderPath) {
+      return { error: 'invalid_patch', detail: 'projectId and folderPath required' };
+    }
+    syncCreatedProjectToUi({
+      projectId,
+      name,
+      deviceProfile,
+      folderPath,
+      openInUi: Boolean(req.openInUi),
+    });
+    return {
+      ok: true,
+      projectId,
+      name,
+      deviceProfile,
+      folderPath,
+      openInUi: Boolean(req.openInUi),
+      label: `[mcp] 新建工程: ${name}`,
+    };
+  }
+
   const name = req.name?.trim();
   if (!name) return { error: 'invalid_patch', detail: 'name required' };
   const deviceProfile = req.deviceProfile;

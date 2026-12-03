@@ -31,6 +31,7 @@ import { isDesktopRuntime } from './services/storage/folderPicker';
 import {
   publishRegistryMirror,
   startCreateProjectBridge,
+  startProjectCreatedSync,
   startHeadlessWriteBridge,
   startLiveSnapshotBridge,
   startLiveWriteBridge,
@@ -196,11 +197,13 @@ export const App: React.FC = () => {
     const stopLiveWrite = startLiveWriteBridge();
     const stopHeadlessWrite = startHeadlessWriteBridge();
     const stopCreateProject = startCreateProjectBridge();
+    const stopProjectCreated = startProjectCreatedSync();
     return () => {
       stopSnap();
       stopLiveWrite();
       stopHeadlessWrite();
       stopCreateProject();
+      stopProjectCreated();
     };
   }, []);
 

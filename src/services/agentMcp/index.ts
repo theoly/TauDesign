@@ -47,6 +47,7 @@ export {
   newProjectId,
 } from './createProjectCore';
 export { dispatchCreateProject, startCreateProjectBridge } from './createProjectWrite';
+export { startProjectCreatedSync, syncCreatedProjectToUi } from './projectCreatedSync';
 export {
   applyLiveUpsertScreen,
 } from './liveWrite';
