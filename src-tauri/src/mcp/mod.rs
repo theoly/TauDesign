@@ -1,6 +1,7 @@
 //! Agent MCP Bridge (D36) — localhost MCP gateway for Code Agents.
 
 mod auth;
+mod create_project;
 mod discovery;
 mod gateway;
 mod live_snapshot;
