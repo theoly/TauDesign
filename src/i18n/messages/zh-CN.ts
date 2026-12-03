@@ -584,6 +584,10 @@ export const zhCN = {
     settings: '设置',
     backToProjectsTitle: '保存并返回工程管理',
     projects: '工程',
+    mcpActivityWriting: 'Agent 正在写入…',
+    mcpActivityDone: 'MCP 已更新',
+    mcpActivityDisk: 'MCP 已写盘',
+    mcpActivityFailed: 'MCP 失败',
   },
   sidebar: {
     screens: '页面',

@@ -73,9 +73,9 @@ fn write_text_native(_app: &AppHandle, text: &str) -> Result<(), String> {
     {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        for (bin, args) in [("wl-copy", &[] as &[&str]), ("xclip", &["-selection", "clipboard"])] {
+        for (bin, args) in [("wl-copy", &[] as &[&str]), ("xclip", &["-selection", "clipboard"] as &[&str])] {
             if let Ok(mut child) = Command::new(bin)
-                .args(*args)
+                .args(args)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

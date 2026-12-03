@@ -3,6 +3,7 @@ import { useProjectStore } from '../../stores/useProjectStore';
 import { useHistoryStore } from '../../stores/useHistoryStore';
 import { BrandMark } from '../common/BrandMark';
 import { LanguageMenu } from '../common/LanguageMenu';
+import { McpActivityBadge } from '../common/McpActivityChrome';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { TokenLintEngine, getTokenLintContext } from '../../utils/tokenLint';
 import { useT } from '../../stores/useLocaleStore';
@@ -115,6 +116,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenExport, onOpenSettings }) 
           </div>
         </details>}
         {saveStatus==='saving'&&<span role="status" className="text-host-tertiary">{t('header.saving')}</span>}
+        <McpActivityBadge />
       </div>
 
       {/* Middle: 视图开关 / 撤销重做 / 缩放 */}

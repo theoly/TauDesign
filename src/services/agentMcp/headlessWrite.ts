@@ -3,6 +3,7 @@ import { applyHeadlessSetTextByNid, applyHeadlessUpsertScreen } from './headless
 import type { LiveWriteResult } from './liveWrite';
 import { applyHeadlessSetOverride, applyHeadlessTokenPatch, type StyleWriteResult } from './styleWrite';
 import { getMcpInvoke, isDesktopRuntime } from './runtime';
+import { reportMcpWriteBegin, reportMcpWriteResult } from './mcpActivity';
 
 export const MCP_HEADLESS_WRITE_EVENT = 'mcp-headless-write';
 
@@ -97,16 +98,26 @@ export function startHeadlessWriteBridge(): () => void {
   void listen<HeadlessWriteRequest>(MCP_HEADLESS_WRITE_EVENT, (event) => {
     const req = event.payload;
     if (!req?.requestId) return;
+    const op = req.op ?? 'set_text_by_nid';
+    reportMcpWriteBegin({
+      mode: 'headless',
+      op,
+      projectId: req.projectId,
+      screenId: req.screenId,
+    });
     void (async () => {
       try {
         const result = await dispatchHeadless(req);
+        reportMcpWriteResult({ mode: 'headless', op, projectId: req.projectId, result });
         await complete(req.requestId, result);
       } catch (error) {
-        await complete(req.requestId, {
+        const fail = {
           error: 'internal',
           detail: error instanceof Error ? error.message : String(error),
           projectId: req.projectId,
-        });
+        };
+        reportMcpWriteResult({ mode: 'headless', op, projectId: req.projectId, result: fail });
+        await complete(req.requestId, fail);
       }
     })();
   }).then((fn) => {

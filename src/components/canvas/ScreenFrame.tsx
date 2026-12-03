@@ -24,6 +24,7 @@ import type {ContentTask} from '../../services/ai/explicitActionContent';
 import {ConfirmDialog} from '../common/ConfirmDialog';
 import {MediaDiagnosticsButton} from '../common/MediaDiagnosticsButton';
 import {useT} from '../../stores/useLocaleStore';
+import { useMcpActivityStore } from '../../stores/useMcpActivityStore';
 interface ScreenFrameProps {
   contentTask?:ContentTask;
   screen: Screen;
@@ -41,6 +42,9 @@ interface ScreenFrameProps {
 
 export const ScreenFrame: React.FC<ScreenFrameProps> = ({ screen, lodLevel, isStaged, isComparisonTarget, isComparisonBackground, overrideSourceScreenId, renderQualityKey, onRenderQuality, qualityFocusNid, onPolish, contentTask }) => {
   const t = useT();
+  const mcpWritingThis = useMcpActivityStore(
+    (s) => s.phase === 'running' && s.mode === 'live' && s.screenId === screen.id,
+  );
   const contentPolicy = useMemo(()=>contentTask?{request:contentTask.request,elementNid:contentTask.elementNid,multiPage:contentTask.multiPage}:undefined,
     [contentTask?.request,contentTask?.elementNid,Boolean(contentTask?.multiPage)]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -718,6 +722,14 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({ screen, lodLevel, isSt
           {isStaged && (
             <span className="bg-purple-900/60 text-purple-300 border border-purple-500/40 px-1.5 py-0.5 rounded text-[10px] flex-shrink-0">
               {t('layout.aiSideBySideCompare')}
+            </span>
+          )}
+          {mcpWritingThis && (
+            <span
+              data-testid="mcp-screen-writing-badge"
+              className="bg-sky-900/70 text-sky-200 border border-sky-400/50 px-1.5 py-0.5 rounded text-[10px] flex-shrink-0 animate-pulse"
+            >
+              MCP
             </span>
           )}
         </div>

@@ -12,6 +12,7 @@ import { contentFingerprint } from '../../services/ai/designWorkflow';
 import { canConfirmCandidateOverride, canConfirmCandidateStructure } from '../../services/ai/candidateValidation';
 import { Plus, Sparkles } from 'lucide-react';
 import { useT } from '../../stores/useLocaleStore';
+import { McpCanvasActivityOverlay } from '../common/McpActivityChrome';
 
 interface InfiniteCanvasProps {
   /** T-AE-26: 单画框质感润色入口，由 App 层承接以复用 RestylePanel */
@@ -337,6 +338,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ onPolish }) => {
         className="absolute inset-0 pointer-events-none opacity-20"
         style={{ backgroundImage: 'radial-gradient(#524D45 1px, transparent 1px)' }}
       />
+
+      <McpCanvasActivityOverlay />
 
       {(() => {
         const comparing = Boolean(stagedScreen && targetScreen);

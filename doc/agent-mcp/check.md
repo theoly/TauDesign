@@ -22,6 +22,8 @@
 
 - [x] **CHK-MCP-B01** `writeEnabled=false` → `write_disabled` — 单测 `set_text_write_disabled`
 - [ ] **CHK-MCP-B02** 打开态写文案：画布可见 + Undo — Live bridge + 单测已接线；**桌面手工**（见 test.md）
+- [x] **CHK-MCP-B08** Live 写活动反馈：`begin`→running；成功后 toast +（有 screenId 时）调用 `panToScreen` — `test/agent_mcp_activity.test.ts`
+- [x] **CHK-MCP-B09** Headless 写成功：活动文案标明磁盘/未打开；不强制打开工程 — 同单测
 - [x] **CHK-MCP-B03** **未打开**工程：headless `set_text_by_nid` 成功后再次 disk 读可见；再打开工程 History 可 Undo（或等价可回放） — `test/agent_mcp_headless.test.ts`（history `[mcp]`；不污染 UI store）
 - [x] **CHK-MCP-B04** 不可编辑 nid → `not_editable` — `test/agent_mcp_text.test.ts` + headless
 - [x] **CHK-MCP-B05** 写响应回显 `projectId`；label 含 `[mcp]` — 单测 label / ok payload

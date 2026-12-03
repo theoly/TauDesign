@@ -26,6 +26,7 @@ import { useWorkspaceStore } from './stores/useWorkspaceStore';
 import { useProjectStore } from './stores/useProjectStore';
 import { flushHistorySave } from './services/storage/historyPersistence';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { McpActivityToast } from './components/common/McpActivityChrome';
 import { useLocaleStore, useT } from './stores/useLocaleStore';
 import { isDesktopRuntime } from './services/storage/folderPicker';
 import {
@@ -241,6 +242,7 @@ export const App: React.FC = () => {
         />
       )}
       <ProjectPublicationOverlay/>
+      <McpActivityToast />
     </ErrorBoundary>
   );
 };
