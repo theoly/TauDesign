@@ -245,12 +245,22 @@ impl GatewayContext {
 
         match name {
             "ping" => {
+                // Prefer disk registry revision so Agents don't see a stale FE mirror counter.
+                let registry_revision = crate::mcp::project_read::load_registry(&self.app_data_dir)
+                    .ok()
+                    .map(|m| m.revision)
+                    .or(self.registry_revision);
                 let payload = json!({
                     "enabled": self.enabled,
                     "writeEnabled": self.write_enabled,
                     "openInUi": self.open_in_ui,
                     "uiOpenProjectId": self.ui_open_project_id,
-                    "registryRevision": self.registry_revision
+                    "activeProjectId": if self.open_in_ui {
+                        self.ui_open_project_id.clone()
+                    } else {
+                        None
+                    },
+                    "registryRevision": registry_revision
                 });
                 Ok(tool_text_result(payload, false))
             }

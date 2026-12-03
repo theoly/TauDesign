@@ -2,7 +2,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { applyHeadlessSetTextByNid, applyHeadlessUpsertScreen } from './headlessSession';
 import type { LiveWriteResult } from './liveWrite';
 import { applyHeadlessSetOverride, applyHeadlessTokenPatch, type StyleWriteResult } from './styleWrite';
-import { invokeMcp, isDesktopRuntime } from './runtime';
+import { getMcpInvoke, isDesktopRuntime } from './runtime';
 
 export const MCP_HEADLESS_WRITE_EVENT = 'mcp-headless-write';
 
@@ -21,11 +21,16 @@ export type HeadlessWriteRequest = {
   patch?: unknown;
 };
 
+/** Complete must use Tauri arg name `input` and surface IPC failures (else Rust bridge_timeout). */
 async function complete(
   requestId: string,
   result: LiveWriteResult | StyleWriteResult,
 ): Promise<void> {
-  await invokeMcp('mcp_complete_live_write', { requestId, result });
+  const invoke = getMcpInvoke();
+  if (!invoke) {
+    throw new Error('mcp_complete_live_write unavailable (no Tauri invoke)');
+  }
+  await invoke('mcp_complete_live_write', { input: { requestId, result } });
 }
 
 async function dispatchHeadless(

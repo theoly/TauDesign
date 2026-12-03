@@ -278,11 +278,13 @@ pub fn read_stdio_message(stdin: &mut impl BufRead) -> io::Result<Option<Value>>
     Ok(Some(value))
 }
 
+/// Write one MCP stdio message as NDJSON (`{json}\n`). Hosts (Cursor / Claude /
+/// Antigravity) expect newline-delimited JSON — not LSP Content-Length framing.
 pub fn write_stdio_message(stdout: &mut impl Write, message: &Value) -> io::Result<()> {
     let body = serde_json::to_vec(message)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    write!(stdout, "Content-Length: {}\r\n\r\n", body.len())?;
     stdout.write_all(&body)?;
+    stdout.write_all(b"\n")?;
     stdout.flush()?;
     Ok(())
 }
@@ -333,8 +335,18 @@ pub fn run_blocking(discovery_override: Option<PathBuf>) -> i32 {
         });
         if refresh {
             match load_upstream(&discovery_path) {
-                Ok(u) => cached = Some(u),
+                Ok(u) => {
+                    // App restart / token rotate refreshes discovery — drop stale session.
+                    if cached
+                        .as_ref()
+                        .is_some_and(|prev| prev.mcp_url != u.mcp_url || prev.mtime != u.mtime)
+                    {
+                        session_id = None;
+                    }
+                    cached = Some(u);
+                }
                 Err(e) => {
+                    session_id = None;
                     let _ = write_stdio_message(
                         &mut stdout,
                         &rpc_error(id, &format!("mcp_unavailable: {e}")),
@@ -389,13 +401,27 @@ mod tests {
     }
 
     #[test]
-    fn stdio_roundtrip_content_length() {
+    fn stdio_roundtrip_ndjson() {
         let msg = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
         let mut out = Vec::new();
         write_stdio_message(&mut out, &msg).unwrap();
+        assert!(
+            !out.starts_with(b"Content-Length"),
+            "stdout must be NDJSON, not Content-Length framing"
+        );
+        assert!(out.ends_with(b"\n"));
         let mut cur = Cursor::new(out);
         let read = read_stdio_message(&mut cur).unwrap().unwrap();
         assert_eq!(read["method"], "ping");
+    }
+
+    #[test]
+    fn stdio_read_still_accepts_content_length() {
+        let body = br#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#;
+        let framed = format!("Content-Length: {}\r\n\r\n{}", body.len(), std::str::from_utf8(body).unwrap());
+        let mut cur = Cursor::new(framed.into_bytes());
+        let read = read_stdio_message(&mut cur).unwrap().unwrap();
+        assert_eq!(read["id"], 3);
     }
 
     #[test]
