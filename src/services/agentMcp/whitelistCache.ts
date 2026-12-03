@@ -15,9 +15,7 @@ export async function publishWhitelistForProject(
   if (!isDesktopRuntime()) return;
   const classes = extractClassWhitelist(getBaseCss(deviceProfile));
   await invokeMcp('mcp_publish_whitelist', {
-    projectId,
-    deviceProfile,
-    classWhitelist: classes,
+    input: { projectId, deviceProfile, classWhitelist: classes },
   });
 }
 

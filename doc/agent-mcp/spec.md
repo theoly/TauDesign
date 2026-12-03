@@ -45,7 +45,7 @@ TauDesign 已是本地工程权威源（`*.aidesign/`、`data-nid`、Token 白�
 | 项 | 说明 |
 | :--- | :--- |
 | ACP Client | 反向驱动 Agent |
-| stdio 主传输 | 不作为默认 |
+| 独立 stdio daemon | 不做。Host 用 sidecar `taudesign-mcp-proxy`（NDJSON）转发到应用内 HTTP 网关 |
 | 云端 MCP | 不出网暴露网关 |
 | 未注册路径随意打开 | 不接受任意绝对路径扫盘；必须是注册表内 `projectId`（或后续显式「打开文件夹并注册」工具，本期不做） |
 | UI 完全退出后的常驻守护进程 | **本期不做**独立 daemon；网关生命周期仍绑定桌面进程（见 §14 审核） |
@@ -137,7 +137,7 @@ TauDesign 已是本地工程权威源（`*.aidesign/`、`data-nid`、Token 白�
 
 ### 4.2 传输（冻结）
 
-Streamable HTTP @ `127.0.0.1`；stdio 非默认。能力面：Resources + Tools。
+Streamable HTTP @ `127.0.0.1`。Host 推荐 stdio sidecar（NDJSON → HTTP）。能力面：Resources + Tools。
 
 ### 4.3 读一致性
 

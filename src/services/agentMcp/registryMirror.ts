@@ -30,7 +30,7 @@ export async function publishRegistryMirror(): Promise<number | null> {
   if (!isDesktopRuntime()) return null;
   registryRevision += 1;
   const projects = listProjects().map(projectMetaToMcpRegistry);
-  await invokeMcp('mcp_publish_registry', { revision: registryRevision, projects });
+  await invokeMcp('mcp_publish_registry', { input: { revision: registryRevision, projects } });
   // A2.1: keep disk tokens whitelist warm for Agent reads without opening each project
   void publishWhitelistCaches();
   return registryRevision;

@@ -152,7 +152,7 @@ AI 请求会将提示词及工作流采用的页面、图片或文档上下文�
 }
 ```
 
-开发态：`src-tauri/target/debug/taudesign-mcp-proxy`（先 `cargo build -p app --bin taudesign-mcp-proxy`）。保持 TauDesign 桌面应用运行；代理会读取 discovery 中的当前端口。本机 loopback 不要求 Bearer。
+开发态：`src-tauri/target/debug/taudesign-mcp-proxy`（先 `cargo build -p app --bin taudesign-mcp-proxy`）。保持 TauDesign 桌面应用运行；代理会读取 discovery 中的当前端口。本机 loopback 不要求 Bearer。代理 stdout 为 NDJSON（一行一条 `{json}\n`），不要按 LSP `Content-Length` 帧解析。
 
 自检：Host 能列出 tools → `ping` → `list_projects`。
 

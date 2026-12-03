@@ -2,7 +2,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { parseHtmlCopy } from '../../utils/htmlDocument';
 import { inspectText, setTextByNid } from '../../utils/textNode';
 import { useProjectStore } from '../../stores/useProjectStore';
-import { invokeMcp, isDesktopRuntime } from './runtime';
+import { getMcpInvoke, isDesktopRuntime } from './runtime';
 import { applyLiveSetOverride, applyLiveTokenPatch, type StyleWriteResult } from './styleWrite';
 import {
   lintScreenHtml,
@@ -203,8 +203,13 @@ function dispatchLive(req: LiveWriteRequest): LiveWriteResult | StyleWriteResult
   });
 }
 
+/** Complete must use Tauri arg name `input` and surface IPC failures (else Rust bridge_timeout). */
 async function complete(requestId: string, result: LiveWriteResult | StyleWriteResult): Promise<void> {
-  await invokeMcp('mcp_complete_live_write', { requestId, result });
+  const invoke = getMcpInvoke();
+  if (!invoke) {
+    throw new Error('mcp_complete_live_write unavailable (no Tauri invoke)');
+  }
+  await invoke('mcp_complete_live_write', { input: { requestId, result } });
 }
 
 /** Listen for Rust live-write RPCs. */

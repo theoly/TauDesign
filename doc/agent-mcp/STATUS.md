@@ -13,8 +13,8 @@
 | B1–B3 | ✅ | Live/Headless text write + selection resource |
 | C overrides/tokens | ✅ | `set_override` + `apply_token_patch` |
 | D polish | ✅* | 「复制给 Agent」/ 一键安装包已交付；指标日志仍可选未做 |
-| E stdio proxy | ✅ | `taudesign-mcp-proxy` + loopback 免 Bearer；Host 复制改为 command 型 |
-| F create/upsert | ✅ | 空 registry 冷启动；`create_project` / `upsert_screen`（受控整页 HTML） |
+| E stdio proxy | ✅ | `taudesign-mcp-proxy` 写出 NDJSON（读入仍兼容 Content-Length）；loopback 免 Bearer；session 失效自动重连 |
+| F create/upsert | ✅ | `create_project` 原生落盘；`upsert_screen` 等写操作走 FE bridge，invoke 必须包一层 Tauri 参数名（`input` / `context`） |
 
 \* Host A08 / desktop B02 cannot be closed without running `pnpm tauri dev` + Cursor/Claude MCP config (see `test.md`).
 
@@ -22,10 +22,10 @@
 
 | Tool | Impl |
 | :--- | :--- |
-| `ping` | flags |
+| `ping` | flags；`registryRevision` 读磁盘镜像 |
 | `list_projects` | registry（缺文件时种子空镜像） |
-| `get_project_overview` / `get_screen` | disk / memory prefer |
-| `create_project` | FE bridge；默认「设置 → 默认项目路径」；`openInUi` 默认 false |
+| `get_project_overview` / `get_screen` | disk / memory prefer；`classWhitelist` 无缓存时从工程 `base.css` 解析 |
+| `create_project` | Rust 原生落盘 + registry；默认「设置 → 默认项目路径」；`openInUi` 默认 false |
 | `upsert_screen` | Live + Headless；nid 注入；软 lint |
 | `set_text_by_nid` | Live + Headless |
 | `set_override` | Live + Headless; sanitize / lint_fail |
@@ -38,7 +38,7 @@
 | `pnpm test` | 4138 pass |
 | `pnpm run type-check` | pass |
 | `pnpm build` | pass |
-| `cargo test mcp::` | 25 passed |
+| `cargo test mcp::` | 31 passed |
 
 ## Host-manual remaining
 

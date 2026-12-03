@@ -19,7 +19,7 @@ export type McpLiveSnapshotNotify = {
 
 export async function setMcpUiContext(ctx: McpUiContext): Promise<void> {
   if (!isDesktopRuntime()) return;
-  await invokeMcp('mcp_set_ui_context', { ...ctx });
+  await invokeMcp('mcp_set_ui_context', { context: { ...ctx } });
 }
 
 export async function clearLiveSnapshot(): Promise<void> {

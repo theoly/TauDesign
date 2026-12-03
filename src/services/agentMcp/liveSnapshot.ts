@@ -63,7 +63,7 @@ export async function publishLiveSnapshotNow(): Promise<number | null> {
 
   liveRevision += 1;
   const payload = serializeLiveSnapshotFromStore(liveRevision);
-  await invokeMcp('mcp_publish_live_snapshot', payload);
+  await invokeMcp('mcp_publish_live_snapshot', { input: payload });
   return liveRevision;
 }
 

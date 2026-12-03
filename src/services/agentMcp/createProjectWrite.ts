@@ -34,7 +34,7 @@ async function complete(
   if (!invoke) {
     throw new Error('mcp_complete_live_write unavailable (no Tauri invoke)');
   }
-  await invoke('mcp_complete_live_write', { requestId, result });
+  await invoke('mcp_complete_live_write', { input: { requestId, result } });
 }
 
 function joinUnderAppDataProjects(appDataDir: string, name: string, projectId: string): string {

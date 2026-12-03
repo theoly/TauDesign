@@ -140,7 +140,7 @@ Debug discovery: `{appData}/taudesign/mcp-gateway.json`. Design notes: [doc/agen
 }
 ```
 
-Dev: build `cargo build --manifest-path src-tauri/Cargo.toml --bin taudesign-mcp-proxy` and point `command` at `src-tauri/target/debug/taudesign-mcp-proxy`. Keep the desktop app running; the proxy reads the live port from discovery. Loopback does not require Bearer.
+Dev: build `cargo build --manifest-path src-tauri/Cargo.toml --bin taudesign-mcp-proxy` and point `command` at `src-tauri/target/debug/taudesign-mcp-proxy`. Keep the desktop app running; the proxy reads the live port from discovery. Loopback does not require Bearer. Stdout is newline-delimited JSON (`{json}\n`), not `Content-Length` frames.
 
 Smoke check: host lists tools → `ping` → `list_projects`.
 

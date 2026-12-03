@@ -138,21 +138,6 @@ pub fn upsert_registry_project(
     Ok(mirror)
 }
 
-/// True when `{folder}/project.json` exists and parses with a matching id (when provided).
-pub fn folder_has_project_json(folder: &Path, expected_id: Option<&str>) -> bool {
-    let path = folder.join("project.json");
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return false;
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-        return false;
-    };
-    match expected_id {
-        None => value.get("id").and_then(|v| v.as_str()).is_some(),
-        Some(id) => value.get("id").and_then(|v| v.as_str()) == Some(id),
-    }
-}
-
 fn safe_project_segment(name: &str) -> String {
     let mut out = String::new();
     for ch in name.trim().chars() {
@@ -355,19 +340,130 @@ pub fn write_whitelist_cache(
     Ok(())
 }
 
-/// Returns (classes, partial). Missing cache → empty + partial=true.
-pub fn load_whitelist_cache(app_data: &Path, project_id: &str) -> (Vec<String>, bool) {
-    let Ok(path) = whitelist_cache_path(app_data, project_id) else {
-        return (Vec::new(), true);
-    };
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return (Vec::new(), true);
-    };
-    match serde_json::from_str::<WhitelistCacheFile>(&raw) {
-        Ok(file) if !file.class_whitelist.is_empty() => (file.class_whitelist, false),
-        Ok(file) => (file.class_whitelist, true),
-        Err(_) => (Vec::new(), true),
+/// Extract Token class names from base.css (mirrors `extractClassWhitelist` in cssCompiler.ts).
+pub fn extract_class_whitelist(base_css: &str) -> Vec<String> {
+    let mut stripped = String::with_capacity(base_css.len());
+    let mut chars = base_css.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(c) = chars.next() {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        stripped.push(ch);
     }
+    let mut classes = std::collections::BTreeSet::new();
+    for part in stripped.split('{') {
+        let selector = {
+            let s = part.rsplit('}').next().unwrap_or(part);
+            // Drop quoted attribute values so they cannot contribute class names.
+            let mut out = String::new();
+            let mut chars = s.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '"' || c == '\'' {
+                    let quote = c;
+                    while let Some(q) = chars.next() {
+                        if q == '\\' {
+                            let _ = chars.next();
+                            continue;
+                        }
+                        if q == quote {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                out.push(c);
+            }
+            out
+        };
+        if selector.trim_start().starts_with('@') {
+            continue;
+        }
+        let bytes = selector.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'.'
+                && i + 1 < bytes.len()
+                && (bytes[i + 1] as char).is_ascii_alphabetic()
+            {
+                i += 1;
+                let start = i;
+                while i < bytes.len() {
+                    let c = bytes[i] as char;
+                    if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if let Ok(name) = std::str::from_utf8(&bytes[start..i]) {
+                    classes.insert(name.to_string());
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    classes.into_iter().collect()
+}
+
+/// Returns (classes, partial). Missing cache → try project `base.css`, else empty + partial.
+pub fn load_whitelist_cache(app_data: &Path, project_id: &str) -> (Vec<String>, bool) {
+    if let Ok(path) = whitelist_cache_path(app_data, project_id) {
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(file) = serde_json::from_str::<WhitelistCacheFile>(&raw) {
+                if !file.class_whitelist.is_empty() {
+                    return (file.class_whitelist, false);
+                }
+            }
+        }
+    }
+    (Vec::new(), true)
+}
+
+/// Prefer published cache; fall back to `{folder}/base.css` so Agents always see Token classes.
+pub fn resolve_class_whitelist(
+    app_data: &Path,
+    project_id: &str,
+    folder: Option<&Path>,
+) -> (Vec<String>, bool) {
+    let (cached, partial) = load_whitelist_cache(app_data, project_id);
+    if !cached.is_empty() {
+        return (cached, partial);
+    }
+    if let Some(folder) = folder {
+        let css_path = folder.join("base.css");
+        if let Ok(css) = fs::read_to_string(&css_path) {
+            let classes = extract_class_whitelist(&css);
+            if !classes.is_empty() {
+                let device = folder
+                    .join("project.json")
+                    .exists()
+                    .then(|| {
+                        fs::read_to_string(folder.join("project.json"))
+                            .ok()
+                            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                            .and_then(|doc| {
+                                doc.get("settings")
+                                    .and_then(|s| s.get("deviceProfile"))
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string)
+                            })
+                    })
+                    .flatten()
+                    .unwrap_or_else(|| "pc".into());
+                let _ = write_whitelist_cache(app_data, project_id, &device, &classes);
+                return (classes, false);
+            }
+        }
+    }
+    (cached, true)
 }
 
 pub fn project_overview_payload(
@@ -392,7 +488,8 @@ pub fn project_overview_payload(
     let folder = match meta.folder_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(path) => path,
         None => {
-            let (class_whitelist, whitelist_partial) = load_whitelist_cache(app_data, project_id);
+            let (class_whitelist, whitelist_partial) =
+                resolve_class_whitelist(app_data, project_id, None);
             return Ok(json!({
                 "projectId": project_id,
                 "name": meta.name,
@@ -444,7 +541,8 @@ pub fn project_overview_payload(
     }
 
     let design_system = doc.get("designSystem").cloned().unwrap_or(json!({}));
-    let (class_whitelist, whitelist_partial) = load_whitelist_cache(app_data, project_id);
+    let (class_whitelist, whitelist_partial) =
+        resolve_class_whitelist(app_data, project_id, Some(&root));
 
     let device_profile = settings
         .get("deviceProfile")
@@ -563,7 +661,9 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("project.json"), r#"{"id":"proj_abc123xyz999","name":"Starfate"}"#)
             .unwrap();
-        assert!(folder_has_project_json(&folder, Some("proj_abc123xyz999")));
+        let written: Value =
+            serde_json::from_str(&fs::read_to_string(folder.join("project.json")).unwrap()).unwrap();
+        assert_eq!(written["id"], "proj_abc123xyz999");
         upsert_registry_project(
             &app_data,
             RegistryProject {
@@ -672,6 +772,56 @@ mod tests {
         assert_eq!(overview2["whitelistPartial"], false);
         assert_eq!(overview2["classWhitelist"][0], "btn");
 
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn extract_class_whitelist_from_css() {
+        let css = "/* .ignored */\n.btn { color: red; }\n.card, .stack { display: flex; }\n@media (min-width: 1px) { .hidden { display: none; } }\n";
+        let classes = extract_class_whitelist(css);
+        assert!(classes.contains(&"btn".into()));
+        assert!(classes.contains(&"card".into()));
+        assert!(classes.contains(&"stack".into()));
+        assert!(classes.contains(&"hidden".into()));
+        assert!(!classes.iter().any(|c| c == "ignored"));
+    }
+
+    #[test]
+    fn overview_whitelist_falls_back_to_base_css() {
+        let root = std::env::temp_dir().join(format!("td-wl-fb-{}", std::process::id()));
+        let app_data = std::env::temp_dir().join(format!("td-wl-app-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&app_data);
+        fs::create_dir_all(app_data.join("taudesign")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("project.json"),
+            r#"{"id":"proj_wl","name":"WL","settings":{"deviceProfile":"pc"},"screens":{},"screenOrder":[]}"#,
+        )
+        .unwrap();
+        fs::write(root.join("base.css"), ".btn-primary { color: blue; }\n.container-max { max-width: 100%; }\n")
+            .unwrap();
+        let mirror = json!({
+            "revision": 1,
+            "projects": [{
+                "id": "proj_wl",
+                "name": "WL",
+                "deviceProfile": "pc",
+                "folderPath": root.to_str().unwrap(),
+                "screenCount": 0
+            }]
+        });
+        fs::write(
+            app_data.join("taudesign").join(REGISTRY_FILE),
+            serde_json::to_string(&mirror).unwrap(),
+        )
+        .unwrap();
+        let overview = project_overview_payload(&app_data, "proj_wl", false, None).unwrap();
+        assert_eq!(overview["whitelistPartial"], false);
+        let wl = overview["classWhitelist"].as_array().unwrap();
+        assert!(wl.iter().any(|v| v.as_str() == Some("btn-primary")));
+        assert!(wl.iter().any(|v| v.as_str() == Some("container-max")));
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&app_data);
     }

@@ -5,7 +5,8 @@
 //! and later upsert_screen when openInUi=false.
 
 use crate::mcp::project_read::{
-    default_create_project_folder, new_project_id, upsert_registry_project, RegistryProject,
+    default_create_project_folder, extract_class_whitelist, new_project_id, upsert_registry_project,
+    write_whitelist_cache, RegistryProject,
 };
 use crate::project_fs::project_prepare_root;
 use serde_json::{json, Value};
@@ -178,9 +179,12 @@ pub fn create_folder_project_native(
     let doc = empty_project_json(&project_id, name, device_profile, now);
     let doc_text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     write_text(&folder.join("project.json"), &doc_text)?;
-    write_text(&folder.join("base.css"), &base_css(device_profile))?;
+    let css = base_css(device_profile);
+    write_text(&folder.join("base.css"), &css)?;
     write_text(&folder.join("DESIGN.md"), design_md())?;
     fs::create_dir_all(folder.join("screens")).map_err(|e| e.to_string())?;
+    let classes = extract_class_whitelist(&css);
+    let _ = write_whitelist_cache(app_data, &project_id, device_profile, &classes);
 
     let frame_width = if device_profile == "mobile" { 390 } else { 1440 };
     upsert_registry_project(
@@ -225,6 +229,10 @@ mod tests {
         assert_eq!(doc["settings"]["deviceProfile"], "mobile");
         let css = fs::read_to_string(root.join("base.css")).unwrap();
         assert!(css.len() > 1000);
+        let (wl, partial) =
+            crate::mcp::project_read::load_whitelist_cache(&app_data, &created.project_id);
+        assert!(!partial);
+        assert!(wl.iter().any(|c| c == "btn" || c == "container-max" || c.len() > 1));
         let _ = fs::remove_dir_all(&app_data);
     }
 }
