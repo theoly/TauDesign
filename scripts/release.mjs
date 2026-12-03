@@ -24,7 +24,7 @@ const targets = {
 };
 export function expectedBinaries(slug, version) {
   return [
-    `${slug}-${version}-macos-arm64.app.tar.gz`, `${slug}-${version}-macos-x64.app.tar.gz`,
+    `${slug}-${version}-macos-arm64.app.tar.gz`,
     `${slug}-${version}-linux-x64.deb`, `${slug}-${version}-linux-x64.AppImage`,
     `${slug}-${version}-windows-x64-setup.exe`,
   ];

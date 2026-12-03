@@ -87,14 +87,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Both Apple targets on macos-15-intel: arm64 runners (macos-15 /
-          # macos-latest) have sat queued with no runner then cancelled
-          # (v0.0.38/v0.0.39), blocking publish. Cross-compile aarch64 from Intel.
+          # Arm64 GitHub-hosted macOS runners (macos-15 / macos-latest) have
+          # sat queued with no runner then cancelled (v0.0.38/v0.0.39).
+          # Cross-compile aarch64 from macos-15-intel. Intel macOS dropped.
           - os: macos-15-intel
             target: aarch64-apple-darwin
-            bundles: app
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
             bundles: app
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
