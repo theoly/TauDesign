@@ -87,9 +87,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Prefer macos-latest (arm64) over pinned macos-15: the latter has sat
-          # in queue with no runner and been cancelled (v0.0.38), blocking publish.
-          - os: macos-latest
+          # Both Apple targets on macos-15-intel: arm64 runners (macos-15 /
+          # macos-latest) have sat queued with no runner then cancelled
+          # (v0.0.38/v0.0.39), blocking publish. Cross-compile aarch64 from Intel.
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             bundles: app
           - os: macos-15-intel
